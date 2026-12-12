@@ -1,0 +1,1698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polyhedral Unfolding Explorer</title>
+<meta name="claude:search" content="An interactive explorer for nets of polyhedra. Pick a Platonic, Archimedean, prism, antiprism or Johnson solid, choose a BFS, DFS, steepest-edge or random spanning tree, and watch the solid unfold in 3D while the flat net is drawn in 2D with overlapping faces highlighted. Also called a polyhedron unfolder or paper model net generator.">
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --ink: #1d232c; --muted: #66707d; --line: #dfe3e8;
+  --accent: #2f6fdb; --accent-soft: #e6eefc; --cut: #d6336c; --keep: #1c7ed6; --warn: #e8590c; --bad: #e03131;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13px; color: var(--ink);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); }
+body { display: flex; flex-direction: column; }
+header { display: flex; align-items: baseline; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+header .sub { color: var(--muted); }
+#app { flex: 1; display: flex; min-height: 0; }
+aside { width: 300px; flex: none; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 4px 14px 20px; }
+aside section { border-bottom: 1px solid var(--line); padding: 10px 0 12px; }
+aside section:last-child { border-bottom: 0; }
+aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 2px 0 8px; font-weight: 650; }
+label { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
+label.col { flex-direction: column; align-items: stretch; gap: 3px; }
+select, input[type=number], input[type=text] { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); min-width: 0; }
+select { width: 100%; }
+input[type=number] { width: 70px; }
+button { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+button:hover { background: var(--accent-soft); border-color: #c5d6f5; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:hover { background: #255fc0; }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg label { margin: 0; padding: 4px 8px; cursor: pointer; flex: 1; justify-content: center; border-right: 1px solid var(--line); }
+.seg label:last-child { border-right: 0; }
+.seg input { display: none; }
+.seg label:has(input:checked) { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.seg.disabled { opacity: .45; pointer-events: none; }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.stat { font-variant-numeric: tabular-nums; color: var(--muted); line-height: 1.5; }
+.stat b { color: var(--ink); font-weight: 600; }
+.err { color: var(--bad); }
+.vec { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.vec input { width: 100%; }
+main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-width: 0; min-height: 0; gap: 1px; background: var(--line); }
+.view { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+.viewhead { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.viewhead h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.viewhead .hint { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.canvasWrap { position: relative; flex: 1; min-height: 0; }
+#c3d, #c2d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#c3d { background: radial-gradient(circle at 50% 40%, #ffffff, #e6eaf0); }
+#c2d { background: #fbfbfc; cursor: grab; }
+#c2d.dragging { cursor: grabbing; }
+.anim { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.anim input[type=range] { flex: 1; accent-color: var(--accent); }
+.anim .tval { width: 46px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+#playBtn { width: 34px; padding: 5px 0; }
+.legend { position: absolute; left: 10px; bottom: 10px; background: rgba(255,255,255,.88); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; line-height: 1.6; pointer-events: none; }
+.sw { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 5px; }
+.sw.dash { border-top-style: dashed; border-top-width: 2px; }
+.box { display: inline-block; width: 11px; height: 11px; border-radius: 2px; vertical-align: -1px; margin-right: 5px; }
+#overlapBar { padding: 6px 10px; border-top: 1px solid var(--line); min-height: 30px; font-size: 12px; }
+#overlapBar.bad { background: #fff0f0; color: #a51d1d; }
+#overlapBar.warn { background: #fff4e6; color: #a6460b; }
+#overlapBar.good { background: #ebfbee; color: #2b8a3e; }
+#toast { position: fixed; right: 16px; bottom: 16px; background: #1d232c; color: #fff; padding: 8px 12px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 420px; }
+#toast.show { opacity: .95; }
+details summary { cursor: pointer; color: var(--muted); }
+details p { margin: 6px 0; }
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+@media (max-width: 760px) { #app { flex-direction: column; } aside { width: auto; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); } main { min-height: 900px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Polyhedral Unfolding Explorer</h1>
+  <span class="sub">cut trees, keep trees and nets of polyhedra</span>
+</header>
+<div id="app">
+<aside>
+  <section>
+    <h2>Polyhedron</h2>
+    <select id="solidSel"></select>
+    <label class="col" style="margin-top:8px"><span class="hint">Or load your own closed mesh (.obj / .off):</span>
+      <input type="file" id="fileIn" accept=".obj,.off,.OBJ,.OFF"></label>
+    <label><input type="checkbox" id="mergeCop" checked> Merge coplanar faces on import</label>
+    <div id="solidStats" class="stat"></div>
+  </section>
+
+  <section>
+    <h2>Spanning tree</h2>
+    <label class="col">Method
+      <select id="methodSel">
+        <option value="bfs">Breadth-first search (BFS)</option>
+        <option value="dfs">Depth-first search (DFS)</option>
+        <option value="steepest">Steepest-edge cut</option>
+        <option value="random">Random spanning tree (seeded)</option>
+      </select></label>
+    <div class="seg" id="graphSeg" style="margin:8px 0">
+      <label title="Spanning tree of the dual graph: its edges are the hinges"><input type="radio" name="graph" value="keep" checked>Keep tree (faces)</label>
+      <label title="Spanning tree of the vertex-edge graph: its edges are cut"><input type="radio" name="graph" value="cut">Cut tree (vertices)</label>
+    </div>
+    <div id="rootFaceRow" class="row"><label>Root face <input type="number" id="rootFace" min="0" value="0"></label></div>
+    <div id="rootVertRow" class="row"><label>Root vertex <input type="number" id="rootVert" min="0" value="0"></label></div>
+    <div id="seedRow" class="row"><label>Seed <input type="number" id="seed" min="1" value="1"></label><button id="seedPrev" title="Previous seed">&minus;</button><button id="seedNext" title="Next seed">+</button><button id="seedRand" title="Random seed">Shuffle</button></div>
+    <div id="dirBox">
+      <label><input type="checkbox" id="manualDir"> Set direction manually</label>
+      <div class="vec" id="dirInputs"><input type="number" step="0.1" id="dx" value="0"><input type="number" step="0.1" id="dy" value="0"><input type="number" step="0.1" id="dz" value="1"></div>
+      <div class="hint" id="dirShow"></div>
+    </div>
+    <p class="hint" id="methodHint"></p>
+    <div class="row"><button id="searchBtn">Find an overlap-free net</button></div>
+    <div class="hint" id="searchStatus"></div>
+  </section>
+
+  <section>
+    <h2>Display</h2>
+    <label><input type="checkbox" id="showCut" checked> Highlight cut tree</label>
+    <label><input type="checkbox" id="showKeep" checked> Show keep tree (dual)</label>
+    <label><input type="checkbox" id="showLabels"> Face numbers</label>
+    <label><input type="checkbox" id="showArrow" checked> Steepest-edge direction arrow</label>
+    <label class="col">Face colours
+      <select id="colorMode"><option value="type">By polygon type</option><option value="depth">By depth in keep tree</option><option value="plain">Plain</option></select></label>
+  </section>
+
+  <section>
+    <h2>Overlaps</h2>
+    <label><input type="checkbox" id="hlOverlap" checked> Highlight overlapping faces</label>
+    <label><input type="checkbox" id="hlTouch"> Also flag faces that touch at an edge or corner</label>
+    <p class="hint">Overlap means the interiors of two faces intersect in the flat net. Touching faces meet only along an edge or at a point where they are not joined by a hinge or a shared vertex.</p>
+  </section>
+
+  <section>
+    <h2>Export</h2>
+    <label>Edge length <input type="number" id="edgeMM" value="30" min="1" step="1"> mm (SVG)</label>
+    <label><input type="checkbox" id="tabs"> Glue tabs on cut edges</label>
+    <label><input type="checkbox" id="exportColor" checked> Coloured faces</label>
+    <div class="row"><button id="svgBtn" class="primary">Net as SVG</button><button id="png2Btn">Net as PNG</button><button id="png3Btn">3D view as PNG</button></div>
+  </section>
+
+  <section>
+    <details>
+      <summary>About the methods</summary>
+      <p>An unfolding is fixed by a spanning tree. The <b>cut tree</b> is a spanning tree of the polyhedron's vertices and edges; cutting along it lets the surface open flat. The <b>keep tree</b> is the complementary spanning tree of the dual graph (faces joined across uncut edges): its edges are the hinges. On a convex polyhedron each one determines the other.</p>
+      <p><b>BFS / DFS</b> grow the tree by breadth- or depth-first search from a root face (keep tree) or root vertex (cut tree). Neighbours are visited in cyclic order, continuing from the edge just crossed.</p>
+      <p><b>Steepest-edge cut</b> (as in W. Schlickenrieder, <i>Nets of Polyhedra</i>, 1997): pick a direction c. Every vertex except the highest one in direction c cuts the incident edge that rises most steeply, maximising &lang;c, w&minus;v&rang;/|w&minus;v|. These edges form the cut tree.</p>
+      <p><b>Random</b>: Kruskal's algorithm on a seeded random edge order, on either graph.</p>
+      <p>During the animation every hinge folds at the same rate, from the closed solid (0) to the flat net (1). The root face stays fixed.</p>
+    </details>
+  </section>
+</aside>
+
+<main>
+  <div class="view">
+    <div class="viewhead"><h3>3D</h3><span class="hint">Drag to rotate (trackball) &middot; right-drag to pan &middot; wheel to zoom &middot; click a face to make it the root</span><button id="resetCam" title="Reset camera">Reset view</button></div>
+    <div class="canvasWrap"><div id="c3d"></div>
+      <div class="legend" id="legend3d"></div></div>
+    <div class="anim">
+      <button id="playBtn" title="Play / pause (space)">&#9654;</button>
+      <input type="range" id="tSlider" min="0" max="1000" value="0">
+      <span class="tval" id="tVal">0.00</span>
+      <label title="Animation speed" style="margin:0">Speed <select id="speedSel" style="width:auto"><option value="0.5">0.5&times;</option><option value="1" selected>1&times;</option><option value="2">2&times;</option></select></label>
+    </div>
+  </div>
+  <div class="view">
+    <div class="viewhead"><h3>2D net</h3><span class="hint">Drag to pan &middot; wheel to zoom &middot; double-click to fit &middot; click a face to make it the root</span><button id="fitBtn">Fit</button></div>
+    <div class="canvasWrap"><canvas id="c2d"></canvas><div class="legend" id="legend2d"></div></div>
+    <div id="overlapBar"></div>
+  </div>
+</main>
+</div>
+<div id="toast"></div>
+
+<script>
+/* PolyCore: geometry, polyhedra library, spanning trees, unfolding and overlap analysis.
+   Plain script: defines window.PolyCore (or module.exports under Node). */
+(function (root) {
+'use strict';
+const PHI = (1 + Math.sqrt(5)) / 2;
+const TAU = Math.PI * 2;
+
+/* ---------------- vectors & rigid motions ---------------- */
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const dist = (a, b) => len(sub(a, b));
+
+function rotMat(u, th) {
+  const c = Math.cos(th), s = Math.sin(th), C = 1 - c, [x, y, z] = u;
+  return [c + x * x * C, x * y * C - z * s, x * z * C + y * s,
+          y * x * C + z * s, c + y * y * C, y * z * C - x * s,
+          z * x * C - y * s, z * y * C + x * s, c + z * z * C];
+}
+const matVec = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+function matMul(a, b) {
+  const r = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return r;
+}
+const IDENT = { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] };
+const rigidApply = (T, p) => add(matVec(T.R, p), T.t);
+const rigidCompose = (A, B) => ({ R: matMul(A.R, B.R), t: add(matVec(A.R, B.t), A.t) });
+function rigidRotAbout(p, u, th) { const R = rotMat(u, th); return { R, t: sub(p, matVec(R, p)) }; }
+// rotation matrix taking unit vector a to unit vector b
+function alignMat(a, b) {
+  const c = dot(a, b);
+  if (c > 1 - 1e-12) return IDENT.R.slice();
+  if (c < -1 + 1e-12) { let p = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]; return rotMat(norm(cross(a, p)), Math.PI); }
+  return rotMat(norm(cross(a, b)), Math.acos(c));
+}
+
+/* seeded RNG (mulberry32) */
+function makeRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function randomDirection(seed) {
+  const r = makeRng(seed * 7919 + 13);
+  const z = 2 * r() - 1, th = TAU * r(), s = Math.sqrt(1 - z * z);
+  return [s * Math.cos(th), s * Math.sin(th), z];
+}
+
+/* ---------------- convex hull (brute force; fine for <= ~150 points) ---------------- */
+function convexHull(points) {
+  let size = 0; for (const p of points) size = Math.max(size, len(p));
+  const tol = 1e-9 + size * 1e-6;
+  const P = [];
+  for (const p of points) if (!P.some(q => dist(p, q) < tol * 10)) P.push(p.slice());
+  const n = P.length, planes = [], sets = [];
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
+    const nr = cross(sub(P[j], P[i]), sub(P[k], P[i])), L = len(nr);
+    if (L < size * size * 1e-9) continue;
+    const nn = mul(nr, 1 / L), d = dot(nn, P[i]);
+    let pos = false, neg = false;
+    for (let m = 0; m < n; m++) {
+      const s = dot(nn, P[m]) - d;
+      if (s > tol) pos = true; else if (s < -tol) neg = true;
+      if (pos && neg) break;
+    }
+    if (pos && neg) continue;
+    let dup = false;
+    for (const S of sets) if (S.has(i) && S.has(j) && S.has(k)) { dup = true; break; }
+    if (dup) continue;
+    const N = pos ? mul(nn, -1) : nn, D = pos ? -d : d;
+    const on = [];
+    for (let m = 0; m < n; m++) if (Math.abs(dot(N, P[m]) - D) <= tol) on.push(m);
+    planes.push({ n: N, on }); sets.push(new Set(on));
+  }
+  const faces = planes.map(pl => {
+    let c = [0, 0, 0]; for (const m of pl.on) c = add(c, P[m]); c = mul(c, 1 / pl.on.length);
+    const u = norm(sub(P[pl.on[0]], c)), v = cross(pl.n, u);
+    return pl.on.map(m => { const d = sub(P[m], c); return [m, Math.atan2(dot(d, v), dot(d, u))]; })
+      .sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  });
+  // drop unused points
+  const used = new Map(), V = [];
+  const F = faces.map(f => f.map(m => { if (!used.has(m)) { used.set(m, V.length); V.push(P[m]); } return used.get(m); }));
+  return { vertices: V, faces: F };
+}
+
+function edgesOf(faces) {
+  const m = new Map();
+  for (const f of faces) for (let i = 0; i < f.length; i++) {
+    const a = f[i], b = f[(i + 1) % f.length], key = a < b ? a + ',' + b : b + ',' + a;
+    if (!m.has(key)) m.set(key, [Math.min(a, b), Math.max(a, b)]);
+  }
+  return [...m.values()];
+}
+function scaleToEdge(s) {
+  let mn = Infinity; for (const [a, b] of edgesOf(s.faces)) mn = Math.min(mn, dist(s.vertices[a], s.vertices[b]));
+  return { vertices: s.vertices.map(p => mul(p, 1 / mn)), faces: s.faces };
+}
+const hull = pts => scaleToEdge(convexHull(pts));
+
+/* coordinate generators */
+function signs(v) {
+  const out = [];
+  for (let m = 0; m < 8; m++) {
+    const p = v.map((x, i) => (m >> i) & 1 ? -x : x);
+    if (!out.some(q => dist(p, q) < 1e-12)) out.push(p);
+  }
+  return out;
+}
+const cyclic = v => [[v[0], v[1], v[2]], [v[1], v[2], v[0]], [v[2], v[0], v[1]]];
+const allPerms = v => [[v[0], v[1], v[2]], [v[1], v[2], v[0]], [v[2], v[0], v[1]], [v[0], v[2], v[1]], [v[2], v[1], v[0]], [v[1], v[0], v[2]]];
+const cycSigns = (...vs) => vs.flatMap(v => cyclic(v).flatMap(signs));
+const permSigns = (...vs) => vs.flatMap(v => allPerms(v).flatMap(signs));
+const R = n => 1 / (2 * Math.sin(Math.PI / n));
+function ring(n, z, phase, rad) {
+  const r = rad === undefined ? R(n) : rad;
+  return Array.from({ length: n }, (_, k) => [r * Math.cos(phase + TAU * k / n), r * Math.sin(phase + TAU * k / n), z]);
+}
+
+/* ---------------- Platonic & Archimedean ---------------- */
+const tetrahedron = () => hull([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]);
+const cube = () => hull(signs([1, 1, 1]));
+const octahedron = () => hull(permSigns([1, 0, 0]));
+const dodecahedron = () => hull([...signs([1, 1, 1]), ...cycSigns([0, 1 / PHI, PHI])]);
+const icosahedron = () => hull(cycSigns([0, 1, PHI]));
+
+function truncate(s, t) {
+  const pts = [];
+  for (const [a, b] of edgesOf(s.faces)) {
+    const A = s.vertices[a], B = s.vertices[b];
+    pts.push(add(A, mul(sub(B, A), t)), add(B, mul(sub(A, B), t)));
+  }
+  return hull(pts);
+}
+const truncFrac = n => 1 / (2 + 2 * Math.cos(Math.PI / n));
+
+function snubCube() {
+  // tribonacci constant
+  const t = (1 + Math.cbrt(19 + 3 * Math.sqrt(33)) + Math.cbrt(19 - 3 * Math.sqrt(33))) / 3;
+  const v = [1, 1 / t, t];
+  const perms = [[0, 1, 2, 0], [1, 2, 0, 0], [2, 0, 1, 0], [0, 2, 1, 1], [2, 1, 0, 1], [1, 0, 2, 1]];
+  const pts = [];
+  for (const [i, j, k, par] of perms) for (let m = 0; m < 8; m++) {
+    const s = [(m & 1) ? -1 : 1, (m & 2) ? -1 : 1, (m & 4) ? -1 : 1];
+    const plus = s.filter(x => x > 0).length;
+    if ((plus % 2) === par) pts.push([s[0] * v[i], s[1] * v[j], s[2] * v[k]]);
+  }
+  return hull(pts);
+}
+function snubDodecahedron() {
+  // orbit of a point under the rotation group of the icosahedron, chosen so all edges are equal
+  const a5 = norm([0, 1, PHI]), a3 = norm([PHI, 0, 2 * PHI + 1]), a2 = norm([PHI / 2, 0.5, (PHI + 1) / 2]);
+  const axisDist = (p, a) => len(sub(p, mul(a, dot(p, a))));
+  const pt = (u, v) => norm(add(mul(a5, u), add(mul(a2, v), mul(a3, 1 - u - v))));
+  const f = (u, v) => { const p = pt(u, v), d2 = axisDist(p, a2); return (axisDist(p, a5) * Math.sin(Math.PI / 5) - d2) ** 2 + (axisDist(p, a3) * Math.sin(Math.PI / 3) - d2) ** 2; };
+  let u = 1 / 3, v = 1 / 3, step = 0.1;
+  for (let it = 0; it < 4000 && step > 1e-14; it++) {
+    let best = f(u, v), moved = false;
+    for (const [du, dv] of [[step, 0], [-step, 0], [0, step], [0, -step], [step, -step], [-step, step]]) {
+      const val = f(u + du, v + dv); if (val < best) { best = val; u += du; v += dv; moved = true; break; }
+    }
+    if (!moved) step /= 2;
+  }
+  const p = pt(u, v);
+  const gens = [rotMat(a5, TAU / 5), rotMat(a3, TAU / 3)];
+  const group = [IDENT.R.slice()], keyOf = M => M.map(x => x.toFixed(6)).join(',');
+  const seen = new Set([keyOf(group[0])]);
+  for (let i = 0; i < group.length; i++) for (const g of gens) { const M = matMul(g, group[i]), k = keyOf(M); if (!seen.has(k)) { seen.add(k); group.push(M); } }
+  return hull(group.map(M => matVec(M, p)));
+}
+/* ---------------- prisms, antiprisms, Johnson building blocks ---------------- */
+const prism = n => hull([...ring(n, -0.5, 0), ...ring(n, 0.5, 0)]);
+function antiprismHeight(n) { const d = 2 * R(n) * Math.sin(Math.PI / (2 * n)); return Math.sqrt(1 - d * d); }
+function antiprism(n) { const h = antiprismHeight(n); return hull([...ring(n, -h / 2, 0), ...ring(n, h / 2, Math.PI / n)]); }
+
+// caps: base regular m-gon at z=0 with a vertex at angle 0; cap lies in z >= 0
+function capPyramid(n) { const r = R(n); return { base: n, pts: [...ring(n, 0, 0), [0, 0, Math.sqrt(1 - r * r)]] }; }
+function capCupola(n) {
+  const Rb = R(2 * n), Rt = R(n), a = Math.PI / (2 * n);
+  const h = Math.sqrt(1 - (Rt * Rt + Rb * Rb - 2 * Rt * Rb * Math.cos(a)));
+  return { base: 2 * n, pts: [...ring(2 * n, 0, 0), ...ring(n, h, a)] };
+}
+let _rotunda = null;
+function capRotunda() {
+  if (_rotunda) return _rotunda;
+  const id = truncate(dodecahedron(), 0.5); // icosidodecahedron, edge 1
+  const V = id.vertices;
+  const pent = id.faces.find(f => f.length === 5);
+  let c = [0, 0, 0]; for (const i of pent) c = add(c, V[i]); const nrm = norm(c);
+  const M = alignMat(nrm, [0, 0, 1]);
+  let pts = V.map(p => matVec(M, p)).filter(p => p[2] > -1e-6);
+  const eq = pts.find(p => Math.abs(p[2]) < 1e-6);
+  const M2 = rotMat([0, 0, 1], -Math.atan2(eq[1], eq[0]));
+  pts = pts.map(p => { const q = matVec(M2, p); return [q[0], q[1], Math.max(0, q[2])]; });
+  _rotunda = { base: 10, pts };
+  return _rotunda;
+}
+const rotZ = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a), p[2]];
+
+/* bottom cap (mirrored) + middle section + top cap; gyro rotates the top cap by one base step */
+function assemble(bottom, middle, top, gyro) {
+  const m = (top || bottom).base;
+  const pts = [];
+  if (bottom) for (const p of bottom.pts) pts.push([p[0], p[1], -p[2]]);
+  else pts.push(...ring(m, 0, 0));
+  let H = 0, phase = 0;
+  if (middle === 'prism') H = 1;
+  if (middle === 'anti') { H = antiprismHeight(m); phase = Math.PI / m; }
+  const rot = phase + (gyro ? TAU / m : 0);
+  if (top) for (const p of top.pts) { const q = rotZ(p, rot); pts.push([q[0], q[1], q[2] + H]); }
+  else pts.push(...ring(m, H, rot));
+  return hull(pts);
+}
+
+function faceInfo(s, f) {
+  const F = s.faces[f]; let c = [0, 0, 0];
+  for (const i of F) c = add(c, s.vertices[i]); c = mul(c, 1 / F.length);
+  const n = norm(cross(sub(s.vertices[F[1]], s.vertices[F[0]]), sub(s.vertices[F[2]], s.vertices[F[0]])));
+  return { c, n, k: F.length, verts: F };
+}
+// choose faces with k sides: 'one' | 'para' | 'meta' | 'tri' (cosines between normals given)
+function pickFaces(s, k, pattern, metaCos) {
+  const cand = s.faces.map((f, i) => i).filter(i => s.faces[i].length === k);
+  const info = cand.map(i => faceInfo(s, i));
+  const first = 0;
+  if (pattern === 'one') return [cand[first]];
+  if (pattern === 'para') { const j = info.findIndex(x => dot(x.n, info[first].n) < -0.999); return [cand[first], cand[j]]; }
+  const near = (a, b) => Math.abs(dot(info[a].n, info[b].n) - metaCos) < 1e-3;
+  if (pattern === 'meta') { const j = info.findIndex((x, j) => near(first, j)); return [cand[first], cand[j]]; }
+  if (pattern === 'tri') {
+    for (let j = 1; j < info.length; j++) if (near(first, j)) for (let l = j + 1; l < info.length; l++)
+      if (near(first, l) && near(j, l)) return [cand[first], cand[j], cand[l]];
+  }
+  throw new Error('face pattern not found');
+}
+function augmentPyramids(s, faceIds) {
+  const pts = s.vertices.slice();
+  for (const f of faceIds) {
+    const { c, n, verts } = faceInfo(s, f);
+    const r = dist(c, s.vertices[verts[0]]);
+    pts.push(add(c, mul(n, Math.sqrt(1 - r * r))));
+  }
+  return hull(pts);
+}
+// attach a cupola to each listed 2n-gon face; the correct one of the two rotations is chosen by regularity
+function augmentCupolae(s, faceIds) {
+  let cur = s;
+  const infos = faceIds.map(f => faceInfo(s, f));
+  for (const inf of infos) {
+    const n = inf.k / 2, cap = capCupola(n);
+    // find current face matching inf.c
+    let best = null;
+    for (const rot of [0, TAU / inf.k]) {
+      const x = norm(sub(s.vertices[inf.verts[0]], inf.c)), y = cross(inf.n, x);
+      const pts = cur.vertices.slice();
+      for (const p0 of cap.pts.slice(inf.k)) {
+        const p = rotZ(p0, rot);
+        pts.push(add(inf.c, add(mul(x, p[0]), add(mul(y, p[1]), mul(inf.n, p[2])))));
+      }
+      const h = hull(pts);
+      if (isRegular(h)) { best = h; break; }
+    }
+    if (!best) throw new Error('cupola augmentation failed');
+    cur = best;
+  }
+  return cur;
+}
+function modifyCaps(s, ops) { // ops: [{face, op:'g'|'d'}]
+  const remove = new Set(), moved = new Map();
+  for (const { face, op } of ops) {
+    const { c, n, verts } = faceInfo(s, face);
+    for (const v of verts) {
+      if (op === 'd') remove.add(v);
+      else { const T = rigidRotAbout(c, n, Math.PI / 5); moved.set(v, rigidApply(T, s.vertices[v])); }
+    }
+  }
+  const pts = [];
+  s.vertices.forEach((p, i) => { if (!remove.has(i)) pts.push(moved.has(i) ? moved.get(i) : p); });
+  return hull(pts);
+}
+function isRegular(s, tol = 1e-5) {
+  for (const [a, b] of edgesOf(s.faces)) if (Math.abs(dist(s.vertices[a], s.vertices[b]) - 1) > tol) return false;
+  for (let f = 0; f < s.faces.length; f++) {
+    const { c, k, verts } = faceInfo(s, f);
+    for (const v of verts) if (Math.abs(dist(c, s.vertices[v]) - R(k)) > tol) return false;
+  }
+  return true;
+}
+
+function gyrobifastigium() {
+  const h = Math.sqrt(3) / 2;
+  return hull([[.5, .5, 0], [.5, -.5, 0], [-.5, .5, 0], [-.5, -.5, 0], [.5, 0, h], [-.5, 0, h], [0, .5, -h], [0, -.5, -h]]);
+}
+function snubDisphenoid() {
+  // q: positive root of 2x^3 + 11x^2 + 4x - 1
+  let q = 0.17; for (let i = 0; i < 60; i++) q -= (2 * q ** 3 + 11 * q * q + 4 * q - 1) / (6 * q * q + 22 * q + 4);
+  const r = Math.sqrt(q), s = Math.sqrt((1 - q) / (2 * q)), t = Math.sqrt(2 - 2 * q) ;
+  const pts = [[t, r, 0], [-t, r, 0], [0, -r, t], [0, -r, -t], [1, -s, 0], [-1, -s, 0], [0, s, 1], [0, s, -1]];
+  return hull(pts);
+}
+function diminishedIcosa(count) {
+  const s = icosahedron(), V = s.vertices;
+  const adj = (a, b) => Math.abs(dist(V[a], V[b]) - 1) < 1e-6;
+  const anti = (a, b) => dist(V[a], V[b]) > 1.8;
+  const ok = (a, b) => a !== b && !adj(a, b) && !anti(a, b);
+  const sel = [0];
+  for (let i = 1; i < V.length && sel.length < count; i++) if (sel.every(j => ok(i, j))) sel.push(i);
+  return { solid: hull(V.filter((_, i) => !sel.includes(i))), removed: sel };
+}
+
+/* ---------------- catalogue ---------------- */
+const P = (n, nm) => [nm, () => prism(n)];
+const A = (n, nm) => [nm, () => antiprism(n)];
+const pyr = capPyramid, cup = capCupola, rot = capRotunda;
+const COS_META = -1 / Math.sqrt(5); // between non-adjacent, non-opposite icosahedral axes
+function rhombicosidodecahedron() { return hull(cycSigns([1, 1, PHI ** 3], [PHI * PHI, PHI, 2 * PHI], [2 + PHI, 0, PHI * PHI])); }
+function rhombiMods(pattern, ops) {
+  const s = rhombicosidodecahedron();
+  const faces = pattern === 'one' ? pickFaces(s, 5, 'one') : pickFaces(s, 5, pattern, COS_META);
+  return modifyCaps(s, faces.map((f, i) => ({ face: f, op: ops[i] })));
+}
+function augDodeca(pattern) { const s = dodecahedron(); return augmentPyramids(s, pickFaces(s, 5, pattern, COS_META)); }
+function augPrism(n, pattern, c) { const s = prism(n); return augmentPyramids(s, pickFaces(s, 4, pattern, c)); }
+
+const CATALOGUE = [
+  ['Platonic solids', [
+    ['Tetrahedron', tetrahedron], ['Cube', cube], ['Octahedron', octahedron], ['Dodecahedron', dodecahedron], ['Icosahedron', icosahedron]]],
+  ['Archimedean solids', [
+    ['Truncated tetrahedron', () => truncate(tetrahedron(), truncFrac(3))],
+    ['Cuboctahedron', () => truncate(cube(), 0.5)],
+    ['Truncated cube', () => truncate(cube(), truncFrac(4))],
+    ['Truncated octahedron', () => truncate(octahedron(), truncFrac(3))],
+    ['Rhombicuboctahedron', () => hull(permSigns([1, 1, 1 + Math.SQRT2]))],
+    ['Truncated cuboctahedron', () => hull(permSigns([1, 1 + Math.SQRT2, 1 + 2 * Math.SQRT2]))],
+    ['Snub cube', snubCube],
+    ['Icosidodecahedron', () => truncate(dodecahedron(), 0.5)],
+    ['Truncated dodecahedron', () => truncate(dodecahedron(), truncFrac(5))],
+    ['Truncated icosahedron', () => truncate(icosahedron(), truncFrac(3))],
+    ['Rhombicosidodecahedron', rhombicosidodecahedron],
+    ['Truncated icosidodecahedron', () => hull(cycSigns([1 / PHI, 1 / PHI, 3 + PHI], [2 / PHI, PHI, 1 + 2 * PHI], [1 / PHI, PHI * PHI, -1 + 3 * PHI], [-1 + 2 * PHI, 2, 2 + PHI], [PHI, 3, 2 * PHI]))],
+    ['Snub dodecahedron', snubDodecahedron]]],
+  ['Prisms', [P(3, 'Triangular prism'), P(5, 'Pentagonal prism'), P(6, 'Hexagonal prism'), P(7, 'Heptagonal prism'), P(8, 'Octagonal prism'), P(10, 'Decagonal prism'), P(12, 'Dodecagonal prism')]],
+  ['Antiprisms', [A(4, 'Square antiprism'), A(5, 'Pentagonal antiprism'), A(6, 'Hexagonal antiprism'), A(7, 'Heptagonal antiprism'), A(8, 'Octagonal antiprism'), A(10, 'Decagonal antiprism'), A(12, 'Dodecagonal antiprism')]],
+  ['Johnson solids', [
+    ['J1 Square pyramid', () => assemble(null, 'none', pyr(4))],
+    ['J2 Pentagonal pyramid', () => assemble(null, 'none', pyr(5))],
+    ['J3 Triangular cupola', () => assemble(null, 'none', cup(3))],
+    ['J4 Square cupola', () => assemble(null, 'none', cup(4))],
+    ['J5 Pentagonal cupola', () => assemble(null, 'none', cup(5))],
+    ['J6 Pentagonal rotunda', () => assemble(null, 'none', rot())],
+    ['J7 Elongated triangular pyramid', () => assemble(null, 'prism', pyr(3))],
+    ['J8 Elongated square pyramid', () => assemble(null, 'prism', pyr(4))],
+    ['J9 Elongated pentagonal pyramid', () => assemble(null, 'prism', pyr(5))],
+    ['J10 Gyroelongated square pyramid', () => assemble(null, 'anti', pyr(4))],
+    ['J11 Gyroelongated pentagonal pyramid', () => assemble(null, 'anti', pyr(5))],
+    ['J12 Triangular bipyramid', () => assemble(pyr(3), 'none', pyr(3))],
+    ['J13 Pentagonal bipyramid', () => assemble(pyr(5), 'none', pyr(5))],
+    ['J14 Elongated triangular bipyramid', () => assemble(pyr(3), 'prism', pyr(3))],
+    ['J15 Elongated square bipyramid', () => assemble(pyr(4), 'prism', pyr(4))],
+    ['J16 Elongated pentagonal bipyramid', () => assemble(pyr(5), 'prism', pyr(5))],
+    ['J17 Gyroelongated square bipyramid', () => assemble(pyr(4), 'anti', pyr(4))],
+    ['J18 Elongated triangular cupola', () => assemble(null, 'prism', cup(3))],
+    ['J19 Elongated square cupola', () => assemble(null, 'prism', cup(4))],
+    ['J20 Elongated pentagonal cupola', () => assemble(null, 'prism', cup(5))],
+    ['J21 Elongated pentagonal rotunda', () => assemble(null, 'prism', rot())],
+    ['J22 Gyroelongated triangular cupola', () => assemble(null, 'anti', cup(3))],
+    ['J23 Gyroelongated square cupola', () => assemble(null, 'anti', cup(4))],
+    ['J24 Gyroelongated pentagonal cupola', () => assemble(null, 'anti', cup(5))],
+    ['J25 Gyroelongated pentagonal rotunda', () => assemble(null, 'anti', rot())],
+    ['J26 Gyrobifastigium', gyrobifastigium],
+    ['J27 Triangular orthobicupola', () => assemble(cup(3), 'none', cup(3), false)],
+    ['J28 Square orthobicupola', () => assemble(cup(4), 'none', cup(4), false)],
+    ['J29 Square gyrobicupola', () => assemble(cup(4), 'none', cup(4), true)],
+    ['J30 Pentagonal orthobicupola', () => assemble(cup(5), 'none', cup(5), false)],
+    ['J31 Pentagonal gyrobicupola', () => assemble(cup(5), 'none', cup(5), true)],
+    ['J32 Pentagonal orthocupolarotunda', () => assemble(cup(5), 'none', rot(), false)],
+    ['J33 Pentagonal gyrocupolarotunda', () => assemble(cup(5), 'none', rot(), true)],
+    ['J34 Pentagonal orthobirotunda', () => assemble(rot(), 'none', rot(), false)],
+    ['J35 Elongated triangular orthobicupola', () => assemble(cup(3), 'prism', cup(3), false)],
+    ['J36 Elongated triangular gyrobicupola', () => assemble(cup(3), 'prism', cup(3), true)],
+    ['J37 Elongated square gyrobicupola', () => assemble(cup(4), 'prism', cup(4), true)],
+    ['J38 Elongated pentagonal orthobicupola', () => assemble(cup(5), 'prism', cup(5), false)],
+    ['J39 Elongated pentagonal gyrobicupola', () => assemble(cup(5), 'prism', cup(5), true)],
+    ['J40 Elongated pentagonal orthocupolarotunda', () => assemble(cup(5), 'prism', rot(), false)],
+    ['J41 Elongated pentagonal gyrocupolarotunda', () => assemble(cup(5), 'prism', rot(), true)],
+    ['J42 Elongated pentagonal orthobirotunda', () => assemble(rot(), 'prism', rot(), false)],
+    ['J43 Elongated pentagonal gyrobirotunda', () => assemble(rot(), 'prism', rot(), true)],
+    ['J44 Gyroelongated triangular bicupola', () => assemble(cup(3), 'anti', cup(3))],
+    ['J45 Gyroelongated square bicupola', () => assemble(cup(4), 'anti', cup(4))],
+    ['J46 Gyroelongated pentagonal bicupola', () => assemble(cup(5), 'anti', cup(5))],
+    ['J47 Gyroelongated pentagonal cupolarotunda', () => assemble(cup(5), 'anti', rot())],
+    ['J48 Gyroelongated pentagonal birotunda', () => assemble(rot(), 'anti', rot())],
+    ['J49 Augmented triangular prism', () => augPrism(3, 'one')],
+    ['J50 Biaugmented triangular prism', () => augPrism(3, 'meta', -0.5)],
+    ['J51 Triaugmented triangular prism', () => augPrism(3, 'tri', -0.5)],
+    ['J52 Augmented pentagonal prism', () => augPrism(5, 'one')],
+    ['J53 Biaugmented pentagonal prism', () => augPrism(5, 'meta', Math.cos(4 * Math.PI / 5))],
+    ['J54 Augmented hexagonal prism', () => augPrism(6, 'one')],
+    ['J55 Parabiaugmented hexagonal prism', () => augPrism(6, 'para')],
+    ['J56 Metabiaugmented hexagonal prism', () => augPrism(6, 'meta', -0.5)],
+    ['J57 Triaugmented hexagonal prism', () => augPrism(6, 'tri', -0.5)],
+    ['J58 Augmented dodecahedron', () => augDodeca('one')],
+    ['J59 Parabiaugmented dodecahedron', () => augDodeca('para')],
+    ['J60 Metabiaugmented dodecahedron', () => augDodeca('meta')],
+    ['J61 Triaugmented dodecahedron', () => augDodeca('tri')],
+    ['J62 Metabidiminished icosahedron', () => diminishedIcosa(2).solid],
+    ['J63 Tridiminished icosahedron', () => diminishedIcosa(3).solid],
+    ['J64 Augmented tridiminished icosahedron', () => {
+      const s = diminishedIcosa(3).solid;
+      // the triangle whose three neighbours are all pentagons
+      const E = new Map();
+      s.faces.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length]; const k = Math.min(a, b) + ',' + Math.max(a, b); (E.get(k) || E.set(k, []).get(k)).push(fi); }));
+      const tri = s.faces.findIndex((f, fi) => f.length === 3 && f.every((a, i) => { const b = f[(i + 1) % 3]; const g = E.get(Math.min(a, b) + ',' + Math.max(a, b)).find(x => x !== fi); return s.faces[g].length === 5; }));
+      return augmentPyramids(s, [tri]);
+    }],
+    ['J65 Augmented truncated tetrahedron', () => { const s = truncate(tetrahedron(), truncFrac(3)); return augmentCupolae(s, pickFaces(s, 6, 'one')); }],
+    ['J66 Augmented truncated cube', () => { const s = truncate(cube(), truncFrac(4)); return augmentCupolae(s, pickFaces(s, 8, 'one')); }],
+    ['J67 Biaugmented truncated cube', () => { const s = truncate(cube(), truncFrac(4)); return augmentCupolae(s, pickFaces(s, 8, 'para')); }],
+    ['J68 Augmented truncated dodecahedron', () => { const s = truncate(dodecahedron(), truncFrac(5)); return augmentCupolae(s, pickFaces(s, 10, 'one')); }],
+    ['J69 Parabiaugmented truncated dodecahedron', () => { const s = truncate(dodecahedron(), truncFrac(5)); return augmentCupolae(s, pickFaces(s, 10, 'para')); }],
+    ['J70 Metabiaugmented truncated dodecahedron', () => { const s = truncate(dodecahedron(), truncFrac(5)); return augmentCupolae(s, pickFaces(s, 10, 'meta', COS_META)); }],
+    ['J71 Triaugmented truncated dodecahedron', () => { const s = truncate(dodecahedron(), truncFrac(5)); return augmentCupolae(s, pickFaces(s, 10, 'tri', COS_META)); }],
+    ['J72 Gyrate rhombicosidodecahedron', () => rhombiMods('one', ['g'])],
+    ['J73 Parabigyrate rhombicosidodecahedron', () => rhombiMods('para', ['g', 'g'])],
+    ['J74 Metabigyrate rhombicosidodecahedron', () => rhombiMods('meta', ['g', 'g'])],
+    ['J75 Trigyrate rhombicosidodecahedron', () => rhombiMods('tri', ['g', 'g', 'g'])],
+    ['J76 Diminished rhombicosidodecahedron', () => rhombiMods('one', ['d'])],
+    ['J77 Paragyrate diminished rhombicosidodecahedron', () => rhombiMods('para', ['g', 'd'])],
+    ['J78 Metagyrate diminished rhombicosidodecahedron', () => rhombiMods('meta', ['g', 'd'])],
+    ['J79 Bigyrate diminished rhombicosidodecahedron', () => rhombiMods('tri', ['g', 'g', 'd'])],
+    ['J80 Parabidiminished rhombicosidodecahedron', () => rhombiMods('para', ['d', 'd'])],
+    ['J81 Metabidiminished rhombicosidodecahedron', () => rhombiMods('meta', ['d', 'd'])],
+    ['J82 Gyrate bidiminished rhombicosidodecahedron', () => rhombiMods('tri', ['g', 'd', 'd'])],
+    ['J83 Tridiminished rhombicosidodecahedron', () => rhombiMods('tri', ['d', 'd', 'd'])],
+    ['J84 Snub disphenoid', snubDisphenoid]]]
+];
+
+/* ---------------- file import (OBJ / OFF) ---------------- */
+function parseOBJ(text) {
+  const V = [], F = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(); if (!line || line[0] === '#') continue;
+    const t = line.split(/\s+/);
+    if (t[0] === 'v') V.push([+t[1], +t[2], +t[3]]);
+    else if (t[0] === 'f') F.push(t.slice(1).map(s => { const i = parseInt(s.split('/')[0], 10); return i < 0 ? V.length + i : i - 1; }));
+  }
+  return { vertices: V, faces: F };
+}
+function parseOFF(text) {
+  const tok = text.split(/\r?\n/).map(l => l.replace(/#.*/, '').trim()).filter(Boolean).join(' ').split(/\s+/);
+  let p = 0; if (/^[A-Z]*OFF$/i.test(tok[0])) p++;
+  const nv = +tok[p++], nf = +tok[p++]; p++;
+  const V = [], F = [];
+  for (let i = 0; i < nv; i++) { V.push([+tok[p], +tok[p + 1], +tok[p + 2]]); p += 3; }
+  for (let i = 0; i < nf; i++) { const k = +tok[p++]; F.push(tok.slice(p, p + k).map(Number)); p += k; }
+  return { vertices: V, faces: F };
+}
+// weld duplicate vertices, orient faces consistently outward, optionally merge coplanar neighbours
+function cleanMesh(s, mergeCoplanar) {
+  let size = 0; for (const p of s.vertices) size = Math.max(size, len(p));
+  const tol = size * 1e-7, key = p => p.map(x => Math.round(x / (tol * 10))).join(',');
+  const km = new Map(), V = [], remap = [];
+  s.vertices.forEach((p, i) => { const k = key(p); if (!km.has(k)) { km.set(k, V.length); V.push(p); } remap[i] = km.get(k); });
+  let F = s.faces.map(f => {
+    const g = []; for (const i of f) { const j = remap[i]; if (j !== undefined && g[g.length - 1] !== j) g.push(j); }
+    if (g.length > 1 && g[0] === g[g.length - 1]) g.pop();
+    return g;
+  }).filter(f => f.length >= 3);
+  F = orientFaces(V, F);
+  if (mergeCoplanar) F = mergeCoplanarFaces(V, F);
+  const used = new Map(), V2 = [];
+  F = F.map(f => f.map(i => { if (!used.has(i)) { used.set(i, V2.length); V2.push(V[i]); } return used.get(i); }));
+  return { vertices: V2, faces: F };
+}
+function edgeFaceMap(F) {
+  const m = new Map();
+  F.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = Math.min(a, b) + ',' + Math.max(a, b); if (!m.has(k)) m.set(k, []); m.get(k).push([fi, a, b]); }));
+  return m;
+}
+function orientFaces(V, F) {
+  F = F.map(f => f.slice());
+  const em = edgeFaceMap(F), adj = F.map(() => []);
+  for (const list of em.values()) if (list.length === 2) { adj[list[0][0]].push(list[1][0]); adj[list[1][0]].push(list[0][0]); }
+  const seen = new Array(F.length).fill(false);
+  const dirOf = (f, a, b) => { for (let i = 0; i < f.length; i++) { if (f[i] === a && f[(i + 1) % f.length] === b) return 1; if (f[i] === b && f[(i + 1) % f.length] === a) return -1; } return 0; };
+  for (let s0 = 0; s0 < F.length; s0++) {
+    if (seen[s0]) continue; seen[s0] = true; const q = [s0];
+    while (q.length) {
+      const f = q.shift();
+      for (const g of adj[f]) {
+        if (seen[g]) continue;
+        // shared edge
+        const fs = F[f];
+        for (let i = 0; i < fs.length; i++) {
+          const a = fs[i], b = fs[(i + 1) % fs.length];
+          const d = dirOf(F[g], a, b);
+          if (d !== 0) { if (d === 1) F[g].reverse(); break; }
+        }
+        seen[g] = true; q.push(g);
+      }
+    }
+  }
+  // outward: positive signed volume
+  let vol = 0;
+  for (const f of F) for (let i = 1; i + 1 < f.length; i++) vol += dot(V[f[0]], cross(V[f[i]], V[f[i + 1]]));
+  if (vol < 0) F.forEach(f => f.reverse());
+  return F;
+}
+function newellNormal(V, f) {
+  let n = [0, 0, 0];
+  for (let i = 0; i < f.length; i++) { const a = V[f[i]], b = V[f[(i + 1) % f.length]]; n = add(n, [(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])]); }
+  return norm(n);
+}
+function mergeCoplanarFaces(V, F) {
+  const N = F.map(f => newellNormal(V, f));
+  const par = F.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+  const em = edgeFaceMap(F);
+  for (const list of em.values()) if (list.length === 2) {
+    const [f, g] = [list[0][0], list[1][0]];
+    if (dot(N[f], N[g]) > 1 - 1e-6) par[find(f)] = find(g);
+  }
+  const groups = new Map(); F.forEach((_, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); });
+  const out = [];
+  for (const g of groups.values()) {
+    if (g.length === 1) { out.push(F[g[0]]); continue; }
+    // boundary directed edges appear once within group
+    const cnt = new Map(), next = new Map();
+    for (const fi of g) { const f = F[fi]; for (let i = 0; i < f.length; i++) { const a = f[i], b = f[(i + 1) % f.length]; const k = Math.min(a, b) + ',' + Math.max(a, b); cnt.set(k, (cnt.get(k) || 0) + 1); } }
+    let bad = false;
+    for (const fi of g) { const f = F[fi]; for (let i = 0; i < f.length; i++) { const a = f[i], b = f[(i + 1) % f.length]; if (cnt.get(Math.min(a, b) + ',' + Math.max(a, b)) === 1) { if (next.has(a)) bad = true; next.set(a, b); } } }
+    if (bad || next.size === 0) { for (const fi of g) out.push(F[fi]); continue; }
+    const start = next.keys().next().value, loop = [start];
+    let c = next.get(start), guard = 0;
+    while (c !== start && guard++ < 100000) { loop.push(c); c = next.get(c); if (c === undefined) { bad = true; break; } }
+    if (bad || loop.length !== next.size) { for (const fi of g) out.push(F[fi]); continue; }
+    // drop collinear boundary vertices
+    const clean = loop.filter((v, i) => {
+      const a = V[loop[(i - 1 + loop.length) % loop.length]], b = V[v], c2 = V[loop[(i + 1) % loop.length]];
+      return len(cross(sub(b, a), sub(c2, b))) > 1e-9 * (dist(a, b) * dist(b, c2) + 1e-30);
+    });
+    out.push(clean.length >= 3 ? clean : loop);
+  }
+  return out;
+}
+
+/* ---------------- mesh ---------------- */
+function buildMesh(src, name) {
+  let c = [0, 0, 0]; for (const p of src.vertices) c = add(c, p); c = mul(c, 1 / src.vertices.length);
+  let r = 0; for (const p of src.vertices) r = Math.max(r, dist(p, c));
+  const V = src.vertices.map(p => mul(sub(p, c), 1 / r));
+  const F = src.faces.map(f => f.slice());
+  const edges = [], emap = new Map(), faceEdges = F.map(() => []);
+  F.forEach((f, fi) => f.forEach((a, i) => {
+    const b = f[(i + 1) % f.length], key = Math.min(a, b) + ',' + Math.max(a, b);
+    if (!emap.has(key)) { emap.set(key, edges.length); edges.push({ a: Math.min(a, b), b: Math.max(a, b), faces: [] }); }
+    const ei = emap.get(key); edges[ei].faces.push(fi); faceEdges[fi].push(ei);
+  }));
+  const bad = edges.filter(e => e.faces.length !== 2).length;
+  if (bad) throw new Error(`Mesh is not a closed 2-manifold (${bad} edges are not shared by exactly two faces).`);
+  edges.forEach(e => { e.len = dist(V[e.a], V[e.b]); });
+  const normals = F.map(f => newellNormal(V, f));
+  const centroids = F.map(f => { let s = [0, 0, 0]; for (const i of f) s = add(s, V[i]); return mul(s, 1 / f.length); });
+  const vertEdges = V.map(() => []);
+  edges.forEach((e, i) => { vertEdges[e.a].push(i); vertEdges[e.b].push(i); });
+  // cyclic order of incident edges around each vertex
+  V.forEach((p, v) => {
+    let n = [0, 0, 0]; F.forEach((f, fi) => { if (f.includes(v)) n = add(n, normals[fi]); }); n = norm(n);
+    const ref = edges[vertEdges[v][0]]; const o0 = ref.a === v ? ref.b : ref.a;
+    let u = sub(V[o0], p); u = norm(sub(u, mul(n, dot(u, n)))); const w = cross(n, u);
+    vertEdges[v].sort((x, y) => { const ang = ei => { const e = edges[ei], o = e.a === v ? e.b : e.a, d = sub(V[o], p); return Math.atan2(dot(d, w), dot(d, u)); }; return ang(x) - ang(y); });
+  });
+  const tris = F.map((f, fi) => triangulateFace(V, f, normals[fi]));
+  const meanEdge = edges.reduce((s, e) => s + e.len, 0) / edges.length;
+  return { name, V, F, edges, faceEdges, vertEdges, normals, centroids, tris, meanEdge, scale: r,
+           euler: V.length - edges.length + F.length };
+}
+function triangulateFace(V, f, n) {
+  if (f.length === 3) return [[0, 1, 2]];
+  const u = norm(sub(V[f[1]], V[f[0]])), w = cross(n, u);
+  const p = f.map(i => [dot(V[i], u), dot(V[i], w)]);
+  return earClip(p);
+}
+function earClip(p) {
+  const idx = p.map((_, i) => i), out = [];
+  const area2 = (a, b, c) => (p[b][0] - p[a][0]) * (p[c][1] - p[a][1]) - (p[b][1] - p[a][1]) * (p[c][0] - p[a][0]);
+  const inside = (q, a, b, c) => area2(a, b, q) >= -1e-12 && area2(b, c, q) >= -1e-12 && area2(c, a, q) >= -1e-12;
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 10000) {
+    let found = false;
+    for (let i = 0; i < idx.length; i++) {
+      const a = idx[(i - 1 + idx.length) % idx.length], b = idx[i], c = idx[(i + 1) % idx.length];
+      if (area2(a, b, c) <= 1e-12) continue;
+      let ok = true;
+      for (const q of idx) if (q !== a && q !== b && q !== c && inside(q, a, b, c)) { ok = false; break; }
+      if (!ok) continue;
+      out.push([a, b, c]); idx.splice(i, 1); found = true; break;
+    }
+    if (!found) { // degenerate: fan the rest
+      for (let i = 1; i + 1 < idx.length; i++) out.push([idx[0], idx[i], idx[i + 1]]);
+      return out;
+    }
+  }
+  if (idx.length === 3) out.push([idx[0], idx[1], idx[2]]);
+  return out;
+}
+
+/* ---------------- spanning trees ----------------
+   keep tree = spanning tree of the dual graph (faces; its edges are the hinges)
+   cut tree  = spanning tree of the vertex-edge graph (its edges are cut)          */
+const otherFace = (m, ei, f) => { const e = m.edges[ei]; return e.faces[0] === f ? e.faces[1] : e.faces[0]; };
+const otherVert = (m, ei, v) => { const e = m.edges[ei]; return e.a === v ? e.b : e.a; };
+function rotatedFrom(list, enteredBy) { const k = list.indexOf(enteredBy); return k < 0 ? list : list.slice(k + 1).concat(list.slice(0, k + 1)); }
+
+function keepSearch(m, root, dfs) {
+  const seen = new Array(m.F.length).fill(false), keep = new Set();
+  seen[root] = true;
+  if (!dfs) {
+    const q = [[root, -1]];
+    while (q.length) {
+      const [f, via] = q.shift();
+      for (const ei of rotatedFrom(m.faceEdges[f], via)) { const g = otherFace(m, ei, f); if (!seen[g]) { seen[g] = true; keep.add(ei); q.push([g, ei]); } }
+    }
+  } else {
+    const st = [{ f: root, list: m.faceEdges[root], i: 0 }];
+    while (st.length) {
+      const top = st[st.length - 1];
+      if (top.i >= top.list.length) { st.pop(); continue; }
+      const ei = top.list[top.i++], g = otherFace(m, ei, top.f);
+      if (!seen[g]) { seen[g] = true; keep.add(ei); st.push({ f: g, list: rotatedFrom(m.faceEdges[g], ei), i: 0 }); }
+    }
+  }
+  return keep;
+}
+function cutSearch(m, root, dfs) {
+  const seen = new Array(m.V.length).fill(false), cut = new Set();
+  seen[root] = true;
+  if (!dfs) {
+    const q = [[root, -1]];
+    while (q.length) {
+      const [v, via] = q.shift();
+      for (const ei of rotatedFrom(m.vertEdges[v], via)) { const w = otherVert(m, ei, v); if (!seen[w]) { seen[w] = true; cut.add(ei); q.push([w, ei]); } }
+    }
+  } else {
+    const st = [{ v: root, list: m.vertEdges[root], i: 0 }];
+    while (st.length) {
+      const top = st[st.length - 1];
+      if (top.i >= top.list.length) { st.pop(); continue; }
+      const ei = top.list[top.i++], w = otherVert(m, ei, top.v);
+      if (!seen[w]) { seen[w] = true; cut.add(ei); st.push({ v: w, list: rotatedFrom(m.vertEdges[w], ei), i: 0 }); }
+    }
+  }
+  return cut;
+}
+function randomTree(m, seed, dual) {
+  const rng = makeRng(seed), order = m.edges.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const n = dual ? m.F.length : m.V.length, par = Array.from({ length: n }, (_, i) => i);
+  const find = i => par[i] === i ? i : (par[i] = find(par[i]));
+  const tree = new Set();
+  for (const ei of order) {
+    const e = m.edges[ei], [x, y] = dual ? e.faces : [e.a, e.b];
+    const rx = find(x), ry = find(y); if (rx !== ry) { par[rx] = ry; tree.add(ei); }
+  }
+  return tree;
+}
+/* Steepest-edge cut (Schlickenrieder): for direction c, every vertex except the top one cuts
+   the incident edge that rises most steeply, i.e. maximises <c, w - v> / |w - v|. */
+function steepestEdge(m, c) {
+  c = norm(c);
+  const c2 = norm(cross(c, Math.abs(c[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0])), c3 = cross(c, c2);
+  const key = v => [dot(m.V[v], c), dot(m.V[v], c2), dot(m.V[v], c3), v];
+  const higher = (a, b) => { const A = key(a), B = key(b); for (let i = 0; i < 4; i++) { if (Math.abs(A[i] - B[i]) > 1e-9) return A[i] > B[i]; } return false; };
+  let top = 0; for (let v = 1; v < m.V.length; v++) if (higher(v, top)) top = v;
+  const cut = new Set(); let stuck = 0;
+  for (let v = 0; v < m.V.length; v++) {
+    if (v === top) continue;
+    let best = -1, bs = -Infinity;
+    for (const ei of m.vertEdges[v]) {
+      const w = otherVert(m, ei, v); if (!higher(w, v)) continue;
+      const d = sub(m.V[w], m.V[v]), s = dot(c, d) / len(d);
+      if (s > bs + 1e-12 || (Math.abs(s - bs) <= 1e-12 && best >= 0 && higher(w, otherVert(m, best, v)))) { bs = s; best = ei; }
+    }
+    if (best >= 0) cut.add(best); else stuck++;
+  }
+  let fixed = 0;
+  if (stuck) { // non-convex input: join the forest
+    const par = m.V.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+    for (const ei of cut) { const e = m.edges[ei]; par[find(e.a)] = find(e.b); }
+    m.edges.forEach((e, ei) => { if (!cut.has(ei) && find(e.a) !== find(e.b)) { par[find(e.a)] = find(e.b); cut.add(ei); fixed++; } });
+  }
+  return { cut, top, fixed };
+}
+function complement(m, set) { const s = new Set(); m.edges.forEach((_, i) => { if (!set.has(i)) s.add(i); }); return s; }
+
+/* method: 'bfs' | 'dfs' | 'steepest' | 'random';  graph: 'keep' | 'cut' */
+function computeTree(m, opt) {
+  let keep, cut, info = {};
+  if (opt.method === 'steepest') {
+    const r = steepestEdge(m, opt.dir); cut = r.cut; info.top = r.top; info.fixed = r.fixed; info.graph = 'cut';
+  } else if (opt.graph === 'cut') {
+    cut = opt.method === 'random' ? randomTree(m, opt.seed, false) : cutSearch(m, opt.rootVertex, opt.method === 'dfs');
+    info.graph = 'cut';
+  } else {
+    keep = opt.method === 'random' ? randomTree(m, opt.seed, true) : keepSearch(m, opt.rootFace, opt.method === 'dfs');
+    info.graph = 'keep';
+  }
+  if (cut) keep = complement(m, cut); else cut = complement(m, keep);
+  if (keep.size !== m.F.length - 1) throw new Error(info.graph === 'cut'
+    ? `The cut tree does not leave a tree of hinges (${keep.size} hinges for ${m.F.length} faces). Cut trees only give nets on sphere-like surfaces (Euler characteristic 2; this one has ${m.euler}). Use a keep-tree method.`
+    : 'Could not build a spanning tree of the dual graph.');
+  return { keep, cut, info };
+}
+function layoutTree(m, keep, root) {
+  const nF = m.F.length, parent = new Array(nF).fill(-1), pedge = new Array(nF).fill(-1), depth = new Array(nF).fill(0);
+  const order = [root], seen = new Array(nF).fill(false); seen[root] = true;
+  for (let i = 0; i < order.length; i++) {
+    const f = order[i];
+    for (const ei of m.faceEdges[f]) if (keep.has(ei)) { const g = otherFace(m, ei, f); if (!seen[g]) { seen[g] = true; parent[g] = f; pedge[g] = ei; depth[g] = depth[f] + 1; order.push(g); } }
+  }
+  if (order.length !== nF) throw new Error('Hinges do not connect all faces.');
+  const axis = [], alpha = [];
+  for (let f = 0; f < nF; f++) {
+    if (f === root) { axis[f] = null; alpha[f] = 0; continue; }
+    const e = m.edges[pedge[f]], p = m.V[e.a], u = norm(sub(m.V[e.b], p));
+    const nc = m.normals[f], np = m.normals[parent[f]];
+    axis[f] = { p, u }; alpha[f] = Math.atan2(dot(u, cross(nc, np)), dot(nc, np));
+  }
+  return { root, parent, pedge, depth, order, axis, alpha, maxDepth: Math.max(...depth) };
+}
+function faceTransforms(m, lay, t) {
+  const T = new Array(m.F.length); T[lay.root] = IDENT;
+  for (const f of lay.order) { if (f === lay.root) continue; const a = lay.axis[f]; T[f] = rigidCompose(T[lay.parent[f]], rigidRotAbout(a.p, a.u, t * lay.alpha[f])); }
+  return T;
+}
+function computeNet(m, lay) {
+  const T = faceTransforms(m, lay, 1), r = lay.root, f0 = m.F[r];
+  const n = m.normals[r], o = m.centroids[r], e1 = norm(sub(m.V[f0[1]], m.V[f0[0]])), e2 = cross(n, e1);
+  const polys = m.F.map((f, fi) => f.map(vi => { const d = sub(rigidApply(T[fi], m.V[vi]), o); return [dot(d, e1), dot(d, e2)]; }));
+  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  for (const p of polys) for (const [x, y] of p) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); }
+  return { polys, bbox: [minx, miny, maxx, maxy] };
+}
+
+/* ---------------- 2D overlap analysis ---------------- */
+const area2D = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - a[1] * b[0]; } return s / 2; };
+function clipConvex(subject, clip) { // both CCW
+  let out = subject;
+  for (let i = 0; i < clip.length && out.length; i++) {
+    const A = clip[i], B = clip[(i + 1) % clip.length], inp = out; out = [];
+    const side = p => (B[0] - A[0]) * (p[1] - A[1]) - (B[1] - A[1]) * (p[0] - A[0]);
+    for (let j = 0; j < inp.length; j++) {
+      const P = inp[j], Q = inp[(j + 1) % inp.length], sp = side(P), sq = side(Q);
+      if (sp >= 0) out.push(P);
+      if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push([P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1])]); }
+    }
+  }
+  return out;
+}
+function segDist(p1, p2, q1, q2) {
+  const ptSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  const o = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const d1 = o(p1, p2, q1), d2 = o(p1, p2, q2), d3 = o(q1, q2, p1), d4 = o(q1, q2, p2);
+  if (((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)) && d1 && d2 && d3 && d4) return 0;
+  return Math.min(ptSeg(p1, q1, q2), ptSeg(p2, q1, q2), ptSeg(q1, p1, p2), ptSeg(q2, p1, p2));
+}
+function analyzeOverlaps(m, lay, net, withTouch) {
+  const nF = m.F.length, polys = net.polys, s = m.meanEdge;
+  const aTol = 1e-6 * s * s, dTol = 1e-5 * s;
+  const bb = polys.map(p => { let a = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of p) { a[0] = Math.min(a[0], x); a[1] = Math.min(a[1], y); a[2] = Math.max(a[2], x); a[3] = Math.max(a[3], y); } return a; });
+  const triPolys = polys.map((p, f) => m.tris[f].map(t => t.map(i => p[i])));
+  const hingeAdj = (f, g) => lay.parent[f] === g || lay.parent[g] === f;
+  const overlaps = [], touches = [];
+  const overlapFaces = new Set(), touchFaces = new Set();
+  for (let f = 0; f < nF; f++) for (let g = f + 1; g < nF; g++) {
+    const A = bb[f], B = bb[g];
+    if (A[0] > B[2] + dTol || B[0] > A[2] + dTol || A[1] > B[3] + dTol || B[1] > A[3] + dTol) continue;
+    let area = 0; const regions = [];
+    if (A[0] < B[2] - dTol && B[0] < A[2] - dTol && A[1] < B[3] - dTol && B[1] < A[3] - dTol) {
+      for (const t1 of triPolys[f]) for (const t2 of triPolys[g]) {
+        const c = clipConvex(t1, t2); if (c.length < 3) continue;
+        const a = area2D(c); if (a > aTol) { area += a; regions.push(c); }
+      }
+    }
+    if (area > aTol * 10) { overlaps.push({ f, g, area, regions }); overlapFaces.add(f); overlapFaces.add(g); continue; }
+    if (!withTouch || hingeAdj(f, g)) continue;
+    // contact analysis
+    const pf = polys[f], pg = polys[g], vf = m.F[f], vg = m.F[g];
+    const pts = [], segs = [];
+    for (let i = 0; i < pf.length; i++) for (let j = 0; j < pg.length; j++) {
+      const p1 = pf[i], p2 = pf[(i + 1) % pf.length], q1 = pg[j], q2 = pg[(j + 1) % pg.length];
+      if (segDist(p1, p2, q1, q2) > dTol) continue;
+      // collinear overlap?
+      const dx = p2[0] - p1[0], dy = p2[1] - p1[1], L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+      const off = q => Math.abs((q[0] - p1[0]) * uy - (q[1] - p1[1]) * ux), proj = q => (q[0] - p1[0]) * ux + (q[1] - p1[1]) * uy;
+      if (off(q1) < dTol && off(q2) < dTol) {
+        const lo = Math.max(0, Math.min(proj(q1), proj(q2))), hi = Math.min(L, Math.max(proj(q1), proj(q2)));
+        if (hi - lo > dTol) { segs.push([[p1[0] + ux * lo, p1[1] + uy * lo], [p1[0] + ux * hi, p1[1] + uy * hi]]); continue; }
+      }
+      // point contact: legit only if a shared polyhedron vertex lands on the same spot in both faces
+      const cand = [[p1, vf[i]], [p2, vf[(i + 1) % pf.length]]], candG = [[q1, vg[j]], [q2, vg[(j + 1) % pg.length]]];
+      let legit = false;
+      for (const [pp, id] of cand) for (const [qq, id2] of candG) if (id === id2 && Math.hypot(pp[0] - qq[0], pp[1] - qq[1]) < dTol) legit = true;
+      if (!legit) {
+        let best = null, bd = Infinity;
+        for (const [pp] of cand) { const d = segDist(pp, pp, q1, q2); if (d < bd) { bd = d; best = pp; } }
+        for (const [qq] of candG) { const d = segDist(qq, qq, p1, p2); if (d < bd) { bd = d; best = qq; } }
+        pts.push(best);
+      }
+    }
+    if (pts.length || segs.length) { touches.push({ f, g, pts, segs }); touchFaces.add(f); touchFaces.add(g); }
+  }
+  return { overlaps, touches, overlapFaces, touchFaces };
+}
+
+const PolyCore = {
+  PHI, add, sub, mul, dot, cross, len, norm, dist, rigidApply, IDENT,
+  makeRng, randomDirection, convexHull, hull, isRegular, edgesOf,
+  CATALOGUE, parseOBJ, parseOFF, cleanMesh, buildMesh,
+  computeTree, layoutTree, faceTransforms, computeNet, analyzeOverlaps, area2D
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = PolyCore; else root.PolyCore = PolyCore;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+
+const C = window.PolyCore;
+const $ = id => document.getElementById(id);
+
+/* ---------------- colours ---------------- */
+const TYPE_COLORS = { 3: '#5b9bf0', 4: '#f2c14e', 5: '#5cc28a', 6: '#ef8a5a', 7: '#9b8cf0', 8: '#b685e6', 9: '#7cc4e8', 10: '#e8789f', 12: '#4fc1c9' };
+const RAMP = ['#3b528b', '#2c7fb8', '#21a08a', '#5ec962', '#b5de2b', '#fde725'];
+const COL = { cut: '#d6336c', hinge: '#4a5361', keep: '#1c7ed6', overlap: '#ff4d4f', touch: '#f08c00', arrow: '#2b8a3e', plain: '#cfd6df' };
+const hex2rgb = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+const rgb2hex = c => '#' + c.map(x => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, '0')).join('');
+const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+function rampColor(t) {
+  const x = Math.max(0, Math.min(1, t)) * (RAMP.length - 1), i = Math.min(RAMP.length - 2, Math.floor(x));
+  return rgb2hex(mix(hex2rgb(RAMP[i]), hex2rgb(RAMP[i + 1]), x - i));
+}
+
+/* ---------------- state ---------------- */
+const S = {
+  key: '0:0', mesh: null, method: 'bfs', graph: 'keep', rootFace: 0, rootVertex: 0, seed: 1,
+  manualDir: false, dir: [0, 0, 1], t: 0, playing: false, speed: 1,
+  tree: null, lay: null, net: null, ov: null, err: null
+};
+const uploads = [];
+let needFit = false;
+const meshCache = new Map();
+
+/* ---------------- polyhedron menu ---------------- */
+const solidSel = $('solidSel');
+function fillSolidMenu() {
+  solidSel.innerHTML = '';
+  C.CATALOGUE.forEach(([group, list], gi) => {
+    const og = document.createElement('optgroup'); og.label = group;
+    list.forEach(([name], i) => { const o = document.createElement('option'); o.value = gi + ':' + i; o.textContent = name; og.appendChild(o); });
+    solidSel.appendChild(og);
+  });
+  if (uploads.length) {
+    const og = document.createElement('optgroup'); og.label = 'Uploaded';
+    uploads.forEach((u, i) => { const o = document.createElement('option'); o.value = 'u:' + i; o.textContent = u.name; og.appendChild(o); });
+    solidSel.appendChild(og);
+  }
+  solidSel.value = S.key;
+}
+function getMesh(key) {
+  if (meshCache.has(key)) return meshCache.get(key);
+  let m;
+  if (key.startsWith('u:')) m = uploads[+key.slice(2)].mesh;
+  else { const [g, i] = key.split(':').map(Number); const [name, fn] = C.CATALOGUE[g][1][i]; m = C.buildMesh(fn(), name); }
+  meshCache.set(key, m); return m;
+}
+function selectSolid(key) {
+  S.key = key; S.mesh = getMesh(key);
+  S.rootFace = 0; S.rootVertex = 0;
+  // start from the largest face as root: it gives nicer animations
+  let best = 0; S.mesh.F.forEach((f, i) => { if (f.length > S.mesh.F[best].length) best = i; }); S.rootFace = best;
+  S.rootVertex = S.mesh.F[best][0];
+  S.t = Math.min(S.t, 1);
+  $('rootFace').max = S.mesh.F.length - 1; $('rootVert').max = S.mesh.V.length - 1;
+  recompute(true);
+}
+
+/* ---------------- tree / net computation ---------------- */
+function currentDir() {
+  if (S.manualDir) { const d = [+$('dx').value || 0, +$('dy').value || 0, +$('dz').value || 0]; return C.len(d) > 1e-9 ? C.norm(d) : [0, 0, 1]; }
+  return C.randomDirection(S.seed);
+}
+function buildFor(opts, withTouch) {
+  const m = S.mesh;
+  const tree = C.computeTree(m, opts);
+  const lay = C.layoutTree(m, tree.keep, opts.rootFace);
+  const net = C.computeNet(m, lay);
+  const ov = C.analyzeOverlaps(m, lay, net, withTouch);
+  return { tree, lay, net, ov };
+}
+function treeOpts() {
+  return { method: S.method, graph: S.graph, rootFace: S.rootFace, rootVertex: S.rootVertex, seed: S.seed, dir: S.dir };
+}
+function recompute(refit) {
+  S.dir = currentDir();
+  try {
+    const r = buildFor(treeOpts(), $('hlTouch').checked);
+    Object.assign(S, r); S.err = null;
+  } catch (e) {
+    S.err = e.message; S.tree = null; S.lay = null; S.net = null; S.ov = null;
+  }
+  syncControls();
+  build3D();
+  if (S.net && needFit) { refit = true; needFit = false; }
+  if (!S.net) needFit = true;
+  if (refit) { resetCamera(); fit2D(); }
+  else if (S.net && !netFitsView()) fit2D();
+  update3D();
+  draw2D();
+  updateStats();
+}
+
+/* ---------------- controls wiring ---------------- */
+function syncControls() {
+  $('rootFace').value = S.rootFace; $('rootVert').value = S.rootVertex; $('seed').value = S.seed;
+  const steep = S.method === 'steepest';
+  $('graphSeg').classList.toggle('disabled', steep);
+  if (steep) document.querySelector('input[name=graph][value=cut]').checked = true;
+  else document.querySelector(`input[name=graph][value=${S.graph}]`).checked = true;
+  $('rootVertRow').style.display = (!steep && S.graph === 'cut' && S.method !== 'random') ? '' : 'none';
+  $('seedRow').style.display = (S.method === 'random' || (steep && !S.manualDir)) ? '' : 'none';
+  $('dirBox').style.display = steep ? '' : 'none';
+  $('dirInputs').style.display = S.manualDir ? '' : 'none';
+  $('dirShow').textContent = steep ? `c = (${S.dir.map(x => x.toFixed(3)).join(', ')})` : '';
+  const hints = {
+    bfs: S.graph === 'keep' ? 'Hinges grow outward from the root face, layer by layer. Tends to give compact, star-shaped nets.' : 'Cut edges grow outward from the root vertex, layer by layer.',
+    dfs: S.graph === 'keep' ? 'Hinges follow one long path from the root face before backtracking. Tends to give long, winding strip nets.' : 'Cut edges follow one long path from the root vertex: the cut is close to a Hamiltonian path.',
+    steepest: 'Each vertex except the highest cuts its steepest upward edge in direction c. The highest vertex (marked) is the root of the cut tree.',
+    random: S.graph === 'keep' ? 'A random spanning tree of the dual graph (Kruskal on shuffled edges).' : 'A random spanning tree of the vertex graph (Kruskal on shuffled edges).'
+  };
+  $('methodHint').textContent = hints[S.method];
+  $('searchBtn').textContent = searching ? 'Stop searching' : 'Find an overlap-free net';
+}
+solidSel.addEventListener('change', () => selectSolid(solidSel.value));
+$('methodSel').addEventListener('change', e => { S.method = e.target.value; recompute(false); });
+document.querySelectorAll('input[name=graph]').forEach(r => r.addEventListener('change', e => { if (S.method !== 'steepest') { S.graph = e.target.value; recompute(false); } }));
+$('rootFace').addEventListener('change', e => { const v = Math.round(+e.target.value); if (v >= 0 && v < S.mesh.F.length) { S.rootFace = v; recompute(false); } else syncControls(); });
+$('rootVert').addEventListener('change', e => { const v = Math.round(+e.target.value); if (v >= 0 && v < S.mesh.V.length) { S.rootVertex = v; recompute(false); } else syncControls(); });
+$('seed').addEventListener('change', e => { S.seed = Math.max(1, Math.round(+e.target.value) || 1); recompute(false); });
+$('seedPrev').addEventListener('click', () => { S.seed = Math.max(1, S.seed - 1); recompute(false); });
+$('seedNext').addEventListener('click', () => { S.seed++; recompute(false); });
+$('seedRand').addEventListener('click', () => { S.seed = 1 + Math.floor(Math.random() * 99999); recompute(false); });
+$('manualDir').addEventListener('change', e => {
+  S.manualDir = e.target.checked;
+  if (S.manualDir) { const d = C.randomDirection(S.seed); ['dx', 'dy', 'dz'].forEach((id, i) => { $(id).value = d[i].toFixed(3); }); }
+  recompute(false);
+});
+['dx', 'dy', 'dz'].forEach(id => $(id).addEventListener('input', () => recompute(false)));
+['showCut', 'showKeep', 'showArrow', 'colorMode', 'hlOverlap'].forEach(id => $(id).addEventListener('change', () => { applyColors(); update3D(); draw2D(); updateStats(); }));
+$('showLabels').addEventListener('change', () => { update3D(); draw2D(); });
+$('hlTouch').addEventListener('change', () => recompute(false));
+$('mergeCop').addEventListener('change', () => {});
+$('speedSel').addEventListener('change', e => { S.speed = +e.target.value; });
+$('tSlider').addEventListener('input', e => { S.t = +e.target.value / 1000; S.playing = false; updatePlayBtn(); update3D(); });
+$('playBtn').addEventListener('click', togglePlay);
+$('resetCam').addEventListener('click', resetCamera);
+$('fitBtn').addEventListener('click', () => { fit2D(); draw2D(); });
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); togglePlay(); }
+});
+function togglePlay() {
+  if (!S.playing && S.t >= 1) S.t = 0;
+  S.playing = !S.playing; updatePlayBtn();
+}
+function updatePlayBtn() { $('playBtn').innerHTML = S.playing ? '&#10073;&#10073;' : '&#9654;'; }
+
+$('fileIn').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const text = await file.text();
+    const raw = /\.off$/i.test(file.name) ? C.parseOFF(text) : C.parseOBJ(text);
+    if (!raw.vertices.length || !raw.faces.length) throw new Error('No vertices or faces found.');
+    const clean = C.cleanMesh(raw, $('mergeCop').checked);
+    const mesh = C.buildMesh(clean, file.name);
+    uploads.push({ name: file.name, mesh });
+    const key = 'u:' + (uploads.length - 1);
+    S.key = key; fillSolidMenu(); selectSolid(key);
+    toast(`Loaded ${file.name}: ${mesh.V.length} vertices, ${mesh.F.length} faces` + (mesh.euler !== 2 ? ` (Euler characteristic ${mesh.euler}: use a keep-tree method)` : ''));
+  } catch (err) { toast('Could not load file: ' + err.message, 6000); }
+  e.target.value = '';
+});
+
+/* ---------------- overlap-free search ---------------- */
+let searching = false;
+$('searchBtn').addEventListener('click', async () => {
+  if (searching) { searching = false; return; }
+  const m = S.mesh, withTouch = $('hlTouch').checked;
+  let cands, apply, label;
+  if (S.method === 'steepest' || S.method === 'random') {
+    if (S.method === 'steepest' && S.manualDir) { S.manualDir = false; $('manualDir').checked = false; }
+    cands = Array.from({ length: 3000 }, (_, i) => S.seed + 1 + i);
+    apply = (o, s) => { o.seed = s; if (o.method === 'steepest') o.dir = C.randomDirection(s); };
+    label = s => `seed ${s}`;
+  } else if (S.graph === 'keep') {
+    cands = Array.from({ length: m.F.length }, (_, i) => (S.rootFace + 1 + i) % m.F.length);
+    apply = (o, f) => { o.rootFace = f; }; label = f => `root face ${f}`;
+  } else {
+    cands = Array.from({ length: m.V.length }, (_, i) => (S.rootVertex + 1 + i) % m.V.length);
+    apply = (o, v) => { o.rootVertex = v; }; label = v => `root vertex ${v}`;
+  }
+  searching = true; syncControls();
+  const status = $('searchStatus');
+  let found = null, tried = 0, t0 = performance.now();
+  for (const c of cands) {
+    if (!searching) break;
+    const o = treeOpts(); apply(o, c); tried++;
+    try { const r = buildFor(o, withTouch); if (!r.ov.overlaps.length && (!withTouch || !r.ov.touches.length)) { found = c; break; } } catch (e) { /* skip */ }
+    if (performance.now() - t0 > 40) { status.textContent = `Tried ${tried} of ${cands.length}…`; await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); }
+  }
+  const stopped = !searching; searching = false;
+  if (found !== null) {
+    const o = {}; apply(o, found);
+    if (o.seed !== undefined) S.seed = o.seed;
+    if (o.rootFace !== undefined) S.rootFace = o.rootFace;
+    if (o.rootVertex !== undefined) S.rootVertex = o.rootVertex;
+    status.textContent = `Found one at ${label(found)} after ${tried} tries.`;
+    recompute(false);
+  } else {
+    status.textContent = stopped ? `Stopped after ${tried} tries.` : `No overlap-free net among ${tried} candidates for this method.`;
+    syncControls();
+  }
+});
+
+/* ---------------- 3D view ---------------- */
+const wrap3 = $('c3d');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+wrap3.appendChild(renderer.domElement);
+const labelLayer = document.createElement('div');
+labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;font:600 11px system-ui;color:#1d232c';
+wrap3.appendChild(labelLayer);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 200);
+scene.add(camera);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa3b2, 1.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(0.6, 1, 0.8); camera.add(sun);
+const controls = new TrackballControls(camera, renderer.domElement);
+controls.rotateSpeed = 3.2; controls.zoomSpeed = 1.4; controls.panSpeed = 0.9; controls.dynamicDampingFactor = 0.18;
+const world = new THREE.Group(); scene.add(world);
+const frontMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const backMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.BackSide, color: 0xc4c9d1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const lineMats = {
+  cut: new LineMaterial({ color: COL.cut, linewidth: 3.2 }),
+  hinge: new LineMaterial({ color: COL.hinge, linewidth: 1.3 }),
+  keep: new LineMaterial({ color: COL.keep, linewidth: 2.6 })
+};
+const lines = {};
+for (const k of Object.keys(lineMats)) { lines[k] = new LineSegments2(new LineSegmentsGeometry(), lineMats[k]); lines[k].frustumCulled = false; world.add(lines[k]); }
+let geom = null, frontMesh = null, backMesh = null, faceOfTri = [];
+const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 1, COL.arrow, 0.18, 0.09);
+world.add(arrow);
+const rootMarker = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshLambertMaterial({ color: COL.cut }));
+world.add(rootMarker);
+
+function build3D() {
+  if (geom) { geom.dispose(); world.remove(frontMesh); world.remove(backMesh); }
+  const m = S.mesh;
+  let nt = 0; m.tris.forEach(t => { nt += t.length; });
+  geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nt * 9), 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nt * 9), 3));
+  geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nt * 9), 3));
+  faceOfTri = []; m.tris.forEach((t, f) => t.forEach(() => faceOfTri.push(f)));
+  frontMesh = new THREE.Mesh(geom, frontMat); backMesh = new THREE.Mesh(geom, backMat);
+  world.add(frontMesh); world.add(backMesh);
+  // orient so the root face lies on the floor (y = 0) facing down
+  const n = new THREE.Vector3(...m.normals[S.rootFace]);
+  world.quaternion.setFromUnitVectors(n, new THREE.Vector3(0, -1, 0));
+  const c = new THREE.Vector3(...m.centroids[S.rootFace]).applyQuaternion(world.quaternion);
+  world.position.copy(c).multiplyScalar(-1);
+  applyColors();
+}
+function faceColor(f) {
+  const m = S.mesh, mode = $('colorMode').value;
+  let c = mode === 'type' ? (TYPE_COLORS[m.F[f].length] || '#a3acb9') : mode === 'depth' && S.lay ? rampColor(S.lay.depth[f] / Math.max(1, S.lay.maxDepth)) : COL.plain;
+  if (S.ov && $('hlOverlap').checked && S.ov.overlapFaces.has(f)) c = COL.overlap;
+  else if (S.ov && $('hlTouch').checked && S.ov.touchFaces.has(f)) c = COL.touch;
+  return c;
+}
+function applyColors() {
+  if (!geom) return;
+  const m = S.mesh, col = geom.attributes.color.array; let k = 0;
+  m.tris.forEach((tris, f) => {
+    let rgb = hex2rgb(faceColor(f));
+    if (f === S.rootFace) rgb = mix(rgb, [1, 1, 1], 0.45);
+    for (let i = 0; i < tris.length * 3; i++) { col[k++] = rgb[0]; col[k++] = rgb[1]; col[k++] = rgb[2]; }
+  });
+  geom.attributes.color.needsUpdate = true;
+}
+function currentTransforms() {
+  return S.lay ? C.faceTransforms(S.mesh, S.lay, S.t) : S.mesh.F.map(() => C.IDENT);
+}
+function update3D() {
+  if (!geom) return;
+  const m = S.mesh, T = currentTransforms();
+  const pos = geom.attributes.position.array, nor = geom.attributes.normal.array;
+  let k = 0;
+  const N = m.F.map((f, fi) => { const R = T[fi].R, n = m.normals[fi]; return [R[0] * n[0] + R[1] * n[1] + R[2] * n[2], R[3] * n[0] + R[4] * n[1] + R[5] * n[2], R[6] * n[0] + R[7] * n[1] + R[8] * n[2]]; });
+  const P = m.F.map((f, fi) => f.map(v => C.rigidApply(T[fi], m.V[v])));
+  m.tris.forEach((tris, fi) => {
+    for (const tri of tris) for (const li of tri) {
+      const p = P[fi][li]; pos[k] = p[0]; pos[k + 1] = p[1]; pos[k + 2] = p[2];
+      nor[k] = N[fi][0]; nor[k + 1] = N[fi][1]; nor[k + 2] = N[fi][2]; k += 3;
+    }
+  });
+  geom.attributes.position.needsUpdate = true; geom.attributes.normal.needsUpdate = true;
+  geom.computeBoundingSphere();
+  // edges
+  const off = 0.004, segCut = [], segHinge = [], segKeep = [];
+  const lift = (p, fi, s = off) => [p[0] + N[fi][0] * s, p[1] + N[fi][1] * s, p[2] + N[fi][2] * s];
+  const showCut = $('showCut').checked;
+  m.F.forEach((f, fi) => f.forEach((v, i) => {
+    const ei = m.faceEdges[fi][i], a = lift(P[fi][i], fi), b = lift(P[fi][(i + 1) % f.length], fi);
+    const isCut = !S.tree || S.tree.cut.has(ei);
+    if (isCut) (showCut && S.tree ? segCut : segHinge).push(...a, ...b);
+    else if (S.lay && S.lay.pedge[fi] === ei) segHinge.push(...a, ...b);
+  }));
+  if (S.lay && $('showKeep').checked) {
+    const cen = fi => { let s = [0, 0, 0]; for (const p of P[fi]) s = C.add(s, p); return lift(C.mul(s, 1 / P[fi].length), fi, 0.012); };
+    const centers = m.F.map((_, fi) => cen(fi));
+    for (let fi = 0; fi < m.F.length; fi++) {
+      const pf = S.lay.parent[fi]; if (pf < 0) continue;
+      const e = m.edges[S.lay.pedge[fi]];
+      const ia = m.F[fi].indexOf(e.a), ib = m.F[fi].indexOf(e.b);
+      const mid = C.mul(C.add(P[fi][ia], P[fi][ib]), 0.5);
+      const nm = C.norm(C.add(N[fi], N[pf]));
+      const mm = [mid[0] + nm[0] * 0.012, mid[1] + nm[1] * 0.012, mid[2] + nm[2] * 0.012];
+      segKeep.push(...centers[fi], ...mm, ...mm, ...centers[pf]);
+    }
+  }
+  setSegs(lines.cut, segCut); setSegs(lines.hinge, segHinge); setSegs(lines.keep, segKeep);
+  // steepest-edge arrow and cut-tree root marker
+  const steep = S.method === 'steepest' && S.tree;
+  arrow.visible = !!steep && $('showArrow').checked;
+  if (arrow.visible) {
+    const d = new THREE.Vector3(...S.dir);
+    arrow.position.copy(d.clone().multiplyScalar(-1.45)); arrow.setDirection(d); arrow.setLength(2.9, 0.2, 0.1);
+  }
+  const rv = !S.tree ? -1 : steep ? S.tree.info.top : (S.graph === 'cut' && S.method !== 'random' ? S.rootVertex : -1);
+  rootMarker.visible = rv >= 0;
+  if (rv >= 0) {
+    let fi = m.F[S.rootFace].includes(rv) ? S.rootFace : S.lay.order.find(f => m.F[f].includes(rv));
+    rootMarker.position.set(...C.rigidApply(T[fi], m.V[rv]));
+  }
+  updateLabels3D(P, N);
+  $('tSlider').value = Math.round(S.t * 1000); $('tVal').textContent = S.t.toFixed(2);
+}
+function setSegs(obj, arr) {
+  obj.visible = arr.length > 0;
+  if (!arr.length) return;
+  obj.geometry.dispose();
+  obj.geometry = new LineSegmentsGeometry();
+  obj.geometry.setPositions(arr);
+}
+const _v = new THREE.Vector3(), _n = new THREE.Vector3();
+let labelEls = [];
+function updateLabels3D(P, N) {
+  const on = $('showLabels').checked, m = S.mesh;
+  while (labelEls.length < m.F.length) { const d = document.createElement('div'); d.style.cssText = 'position:absolute;transform:translate(-50%,-50%);background:rgba(255,255,255,.75);padding:0 3px;border-radius:3px'; labelLayer.appendChild(d); labelEls.push(d); }
+  labelEls.forEach((d, i) => { d.style.display = 'none'; });
+  if (!on) return;
+  const w = wrap3.clientWidth, h = wrap3.clientHeight;
+  world.updateMatrixWorld();
+  for (let fi = 0; fi < m.F.length; fi++) {
+    let s = [0, 0, 0]; for (const p of P[fi]) s = C.add(s, p); s = C.mul(s, 1 / P[fi].length);
+    _v.set(...s).applyMatrix4(world.matrixWorld);
+    _n.set(...N[fi]).applyQuaternion(world.quaternion);
+    const toCam = camera.position.clone().sub(_v);
+    if (toCam.dot(_n) <= 0) continue;
+    _v.project(camera);
+    const d = labelEls[fi]; d.textContent = fi; d.style.display = '';
+    d.style.left = ((_v.x + 1) / 2 * w) + 'px'; d.style.top = ((1 - _v.y) / 2 * h) + 'px';
+  }
+}
+function resetCamera() {
+  // frame both the solid and its flat net
+  let r = 1.2;
+  if (S.net) { const [a, b, c, d] = S.net.bbox; r = Math.max(r, 0.55 * Math.hypot(c - a, d - b)); }
+  const dist = r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.85;
+  controls.target.set(0, 0.3, 0);
+  camera.up.set(0, 1, 0);
+  camera.position.set(0.55, 0.62, 0.95).normalize().multiplyScalar(dist).add(controls.target);
+  camera.lookAt(controls.target);
+  controls.update();
+}
+function resize3D() {
+  const w = wrap3.clientWidth, h = wrap3.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+  camera.aspect = w / h; camera.updateProjectionMatrix(); controls.handleResize();
+  for (const k in lineMats) lineMats[k].resolution.set(w, h);
+}
+new ResizeObserver(() => { resize3D(); update3D(); }).observe(wrap3);
+
+// picking: a click (not a drag) on a face makes it the root face, and its nearest vertex the root vertex
+const ray = new THREE.Raycaster();
+let down3 = null;
+renderer.domElement.addEventListener('pointerdown', e => { down3 = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down3 || e.button !== 0) return;
+  const moved = Math.hypot(e.clientX - down3.x, e.clientY - down3.y), dt = performance.now() - down3.t; down3 = null;
+  if (moved > 5 || dt > 600) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1), camera);
+  const hit = ray.intersectObjects([frontMesh, backMesh], false)[0];
+  if (!hit) return;
+  const f = faceOfTri[hit.faceIndex];
+  const local = world.worldToLocal(hit.point.clone());
+  const T = currentTransforms();
+  let bv = S.mesh.F[f][0], bd = Infinity;
+  for (const v of S.mesh.F[f]) { const p = C.rigidApply(T[f], S.mesh.V[v]); const d = Math.hypot(p[0] - local.x, p[1] - local.y, p[2] - local.z); if (d < bd) { bd = d; bv = v; } }
+  setRoot(f, bv);
+});
+function setRoot(f, v) {
+  S.rootFace = f; if (v !== undefined) S.rootVertex = v;
+  recompute(false);
+  toast(`Root face ${f}` + (S.graph === 'cut' && S.method !== 'steepest' && S.method !== 'random' && v !== undefined ? `, root vertex ${v}` : ''), 1500);
+}
+
+/* ---------------- 2D view ---------------- */
+const cv = $('c2d'), ctx = cv.getContext('2d');
+const view = { s: 100, x: 0, y: 0 };
+function resize2D() { const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1; cv.width = Math.max(1, Math.round(r.width * d)); cv.height = Math.max(1, Math.round(r.height * d)); }
+new ResizeObserver(() => { resize2D(); if (S.net && !viewInit) fit2D(); draw2D(); }).observe(cv);
+let viewInit = false;
+function fit2D() {
+  if (!S.net) return;
+  const r = cv.getBoundingClientRect(); if (!r.width) return;
+  viewInit = true;
+  const [a, b, c, d] = S.net.bbox, pad = 28;
+  view.s = Math.min((r.width - 2 * pad) / Math.max(1e-6, c - a), (r.height - 2 * pad) / Math.max(1e-6, d - b));
+  view.x = r.width / 2 - view.s * (a + c) / 2; view.y = r.height / 2 + view.s * (b + d) / 2;
+}
+function netFitsView() {
+  const r = cv.getBoundingClientRect(), [a, b, c, d] = S.net.bbox;
+  const x0 = a * view.s + view.x, x1 = c * view.s + view.x, y0 = -d * view.s + view.y, y1 = -b * view.s + view.y;
+  return x0 >= 0 && y0 >= 0 && x1 <= r.width && y1 <= r.height && (x1 - x0) > r.width * 0.35;
+}
+// draw the net into any 2D context with transform (s, x, y): screen = (px*s + x, -py*s + y)
+function drawNet(g, tf, opts) {
+  const m = S.mesh, net = S.net, lay = S.lay, tree = S.tree;
+  const X = p => p[0] * tf.s + tf.x, Y = p => -p[1] * tf.s + tf.y;
+  const path = poly => { g.beginPath(); poly.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.closePath(); };
+  const unit = opts.unit || 1;
+  // faces
+  net.polys.forEach((poly, f) => {
+    path(poly);
+    let rgb = hex2rgb(faceColor(f)); if (f === S.rootFace) rgb = mix(rgb, [1, 1, 1], 0.45);
+    g.fillStyle = rgb2hex(mix(rgb, [1, 1, 1], 0.12)); g.globalAlpha = 0.86; g.fill(); g.globalAlpha = 1;
+  });
+  // overlap regions
+  if (S.ov && $('hlOverlap').checked) {
+    g.fillStyle = 'rgba(176,0,32,0.75)';
+    for (const o of S.ov.overlaps) for (const r of o.regions) { path(r); g.fill(); }
+  }
+  // edges
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  net.polys.forEach((poly, f) => poly.forEach((p, i) => {
+    const ei = m.faceEdges[f][i], q = poly[(i + 1) % poly.length];
+    const isCut = tree.cut.has(ei);
+    if (!isCut && lay.pedge[f] !== ei) return; // draw each hinge once (from the child)
+    g.beginPath(); g.moveTo(X(p), Y(p)); g.lineTo(X(q), Y(q));
+    if (isCut) { g.setLineDash([]); g.strokeStyle = $('showCut').checked ? COL.cut : '#2b2f36'; g.lineWidth = 2 * unit; }
+    else { g.setLineDash([5 * unit, 4 * unit]); g.strokeStyle = COL.hinge; g.lineWidth = 1.1 * unit; }
+    g.stroke();
+  }));
+  g.setLineDash([]);
+  // root face outline
+  path(net.polys[S.rootFace]); g.strokeStyle = '#1d232c'; g.lineWidth = 2.6 * unit; g.stroke();
+  const cen = poly => { let x = 0, y = 0; for (const p of poly) { x += p[0]; y += p[1]; } return [x / poly.length, y / poly.length]; };
+  // keep tree
+  if ($('showKeep').checked) {
+    g.strokeStyle = COL.keep; g.lineWidth = 2 * unit; g.globalAlpha = 0.9;
+    for (let f = 0; f < m.F.length; f++) {
+      const pf = lay.parent[f]; if (pf < 0) continue;
+      const e = m.edges[lay.pedge[f]], poly = net.polys[f];
+      const ia = m.F[f].indexOf(e.a), ib = m.F[f].indexOf(e.b);
+      const mid = [(poly[ia][0] + poly[ib][0]) / 2, (poly[ia][1] + poly[ib][1]) / 2];
+      const c1 = cen(poly), c2 = cen(net.polys[pf]);
+      g.beginPath(); g.moveTo(X(c1), Y(c1)); g.lineTo(X(mid), Y(mid)); g.lineTo(X(c2), Y(c2)); g.stroke();
+    }
+    g.globalAlpha = 1;
+    const rc = cen(net.polys[S.rootFace]);
+    g.fillStyle = COL.keep; g.beginPath(); g.arc(X(rc), Y(rc), 4.5 * unit, 0, Math.PI * 2); g.fill();
+  }
+  // touching contacts
+  if (S.ov && $('hlTouch').checked) {
+    g.strokeStyle = COL.touch; g.fillStyle = COL.touch; g.lineWidth = 4 * unit;
+    for (const t of S.ov.touches) {
+      for (const [a, b] of t.segs) { g.beginPath(); g.moveTo(X(a), Y(a)); g.lineTo(X(b), Y(b)); g.stroke(); }
+      for (const p of t.pts) { g.beginPath(); g.arc(X(p), Y(p), 5 * unit, 0, Math.PI * 2); g.fill(); }
+    }
+  }
+  // labels
+  if ($('showLabels').checked) {
+    const fs = Math.max(9, Math.min(15, tf.s * m.meanEdge * 0.28)) * (opts.unit || 1);
+    g.font = `600 ${fs}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1d232c';
+    net.polys.forEach((poly, f) => { const c = cen(poly); g.fillText(String(f), X(c), Y(c)); });
+  }
+}
+function draw2D() {
+  const d = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  if (!S.net) { ctx.fillStyle = '#a51d1d'; ctx.font = '13px system-ui'; ctx.fillText(S.err || '', 14, 24); return; }
+  drawNet(ctx, view, {});
+}
+// pan / zoom / pick
+let drag2 = null;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag2 = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; });
+cv.addEventListener('pointermove', e => {
+  if (!drag2) return;
+  const dx = e.clientX - drag2.x, dy = e.clientY - drag2.y;
+  if (Math.hypot(dx, dy) > 4) { drag2.moved = true; cv.classList.add('dragging'); }
+  if (drag2.moved) { view.x = drag2.vx + dx; view.y = drag2.vy + dy; draw2D(); }
+});
+cv.addEventListener('pointerup', e => {
+  cv.classList.remove('dragging');
+  if (drag2 && !drag2.moved && S.net) {
+    const r = cv.getBoundingClientRect(), px = (e.clientX - r.left - view.x) / view.s, py = -(e.clientY - r.top - view.y) / view.s;
+    for (let f = S.net.polys.length - 1; f >= 0; f--) if (pointInPoly([px, py], S.net.polys[f])) { setRoot(f, S.mesh.F[f][0]); break; }
+  }
+  drag2 = null;
+});
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, k = Math.exp(-e.deltaY * 0.0015);
+  view.x = mx - (mx - view.x) * k; view.y = my - (my - view.y) * k; view.s *= k; draw2D();
+}, { passive: false });
+cv.addEventListener('dblclick', () => { fit2D(); draw2D(); });
+function pointInPoly(p, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
+/* ---------------- stats, legend, overlap bar ---------------- */
+function updateStats() {
+  const m = S.mesh, counts = {};
+  m.F.forEach(f => { counts[f.length] = (counts[f.length] || 0) + 1; });
+  const names = { 3: 'triangles', 4: 'squares', 5: 'pentagons', 6: 'hexagons', 8: 'octagons', 10: 'decagons', 12: 'dodecagons' };
+  const types = Object.keys(counts).sort((a, b) => a - b).map(k => `${counts[k]} ${names[k] || k + '-gons'}`).join(', ');
+  let html = `<b>${m.V.length}</b> vertices, <b>${m.edges.length}</b> edges, <b>${m.F.length}</b> faces<br>${types}`;
+  if (m.euler !== 2) html += `<br>Euler characteristic ${m.euler}`;
+  if (S.tree) {
+    const deg = new Array(m.V.length).fill(0); let cutLen = 0;
+    for (const ei of S.tree.cut) { const e = m.edges[ei]; deg[e.a]++; deg[e.b]++; cutLen += e.len; }
+    const leaves = deg.filter(d => d === 1).length;
+    const kdeg = new Array(m.F.length).fill(0); for (const ei of S.tree.keep) { const e = m.edges[ei]; kdeg[e.faces[0]]++; kdeg[e.faces[1]]++; }
+    html += `<br>Cut tree: <b>${S.tree.cut.size}</b> edges, ${leaves} leaves, length ${(cutLen / m.meanEdge).toFixed(1)} (mean edge = 1)`;
+    html += `<br>Keep tree: <b>${S.tree.keep.size}</b> hinges, ${kdeg.filter(d => d === 1).length} leaves, depth ${S.lay.maxDepth}`;
+    if (S.tree.info.fixed) html += `<br><span class="err">${S.tree.info.fixed} extra cut edges were needed to join the tree (non-convex input).</span>`;
+  }
+  $('solidStats').innerHTML = html;
+  const bar = $('overlapBar');
+  if (S.err) { bar.className = 'bad'; bar.textContent = S.err; }
+  else {
+    const o = S.ov.overlaps, t = $('hlTouch').checked ? S.ov.touches : [];
+    const fmt = list => list.slice(0, 8).map(x => `${x.f}&ndash;${x.g}`).join(', ') + (list.length > 8 ? ', …' : '');
+    if (o.length) { bar.className = 'bad'; bar.innerHTML = `<b>${o.length} overlapping pair${o.length > 1 ? 's' : ''}</b> of faces: ${fmt(o)}` + (t.length ? `; ${t.length} touching: ${fmt(t)}` : ''); }
+    else if (t.length) { bar.className = 'warn'; bar.innerHTML = `No interior overlaps, but <b>${t.length} pair${t.length > 1 ? 's' : ''}</b> touch at an edge or corner: ${fmt(t)}`; }
+    else { bar.className = 'good'; bar.innerHTML = `No overlaps: this unfolding is a valid net${$('hlTouch').checked ? ', and no faces touch' : ''}.`; }
+  }
+  const showCut = $('showCut').checked;
+  const leg = `<div><span class="sw" style="border-color:${showCut ? COL.cut : '#2b2f36'}"></span>cut edge</div><div><span class="sw dash" style="border-color:${COL.hinge}"></span>hinge (fold)</div>` +
+    ($('showKeep').checked ? `<div><span class="sw" style="border-color:${COL.keep}"></span>keep tree</div>` : '') +
+    ($('hlOverlap').checked ? `<div><span class="box" style="background:${COL.overlap}"></span>overlapping face</div>` : '') +
+    ($('hlTouch').checked ? `<div><span class="box" style="background:${COL.touch}"></span>touching face</div>` : '');
+  $('legend2d').innerHTML = leg;
+  $('legend3d').innerHTML = `<div><span class="sw" style="border-color:${showCut ? COL.cut : COL.hinge}"></span>cut tree</div>` +
+    ($('showKeep').checked ? `<div><span class="sw" style="border-color:${COL.keep}"></span>keep tree</div>` : '') +
+    `<div><span class="box" style="background:#e9edf3;border:1px solid #889"></span>root face (light)</div>` +
+    (S.method === 'steepest' && $('showArrow').checked ? `<div><span class="sw" style="border-color:${COL.arrow}"></span>direction c</div>` : '');
+}
+
+/* ---------------- export ---------------- */
+let claudeDl = null;
+if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { claudeDl = d; }).catch(() => {});
+async function download(name, blob) {
+  if (claudeDl) {
+    try { await claudeDl.save({ filename: name, data: blob }); return; }
+    catch (e) { if (e && /declin|cancel|abort/i.test(String(e.code || e.message || e))) return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const fileBase = () => (S.mesh.name.replace(/\.[^.]*$/, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'net') + '-' + S.method;
+$('svgBtn').addEventListener('click', () => { if (!S.net) return toast('Nothing to export.'); download(fileBase() + '.svg', new Blob([buildSVG()], { type: 'image/svg+xml' })); });
+$('png2Btn').addEventListener('click', () => {
+  if (!S.net) return toast('Nothing to export.');
+  const [a, b, c, d] = S.net.bbox, maxPx = 2400, pad = 40;
+  const s = (maxPx - 2 * pad) / Math.max(c - a, d - b);
+  const W = Math.round((c - a) * s + 2 * pad), H = Math.round((d - b) * s + 2 * pad);
+  const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
+  const g = oc.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  drawNet(g, { s, x: pad - a * s, y: pad + d * s }, { unit: 2 });
+  oc.toBlob(bl => download(fileBase() + '-net.png', bl), 'image/png');
+});
+$('png3Btn').addEventListener('click', () => {
+  const pr = renderer.getPixelRatio();
+  renderer.setPixelRatio(2); resize3D();
+  renderer.render(scene, camera);
+  renderer.domElement.toBlob(bl => { download(fileBase() + '-3d.png', bl); });
+  renderer.render(scene, camera);
+  renderer.setPixelRatio(pr); resize3D();
+});
+function buildSVG() {
+  const m = S.mesh, net = S.net, k = (+$('edgeMM').value || 30) / m.meanEdge; // mm per unit
+  const tabs = $('tabs').checked, colored = $('exportColor').checked;
+  const [a, b, c, d] = net.bbox, pad = 10 + (tabs ? 0.3 * m.meanEdge * k : 0);
+  const W = (c - a) * k + 2 * pad, H = (d - b) * k + 2 * pad;
+  const X = p => ((p[0] - a) * k + pad).toFixed(3), Y = p => ((d - p[1]) * k + pad).toFixed(3);
+  const pts = poly => poly.map(p => X(p) + ',' + Y(p)).join(' ');
+  const out = [];
+  out.push(`<?xml version="1.0" encoding="UTF-8"?>`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(2)}mm" height="${H.toFixed(2)}mm" viewBox="0 0 ${W.toFixed(3)} ${H.toFixed(3)}">`);
+  out.push(`<title>${escapeXml(m.name)} net (${S.method})</title>`);
+  if (tabs) {
+    out.push(`<g id="glue-tabs" fill="#eeeeee" stroke="#444" stroke-width="0.2">`);
+    for (const ei of S.tree.cut) {
+      const e = m.edges[ei], f = Math.min(...e.faces), i = m.faceEdges[f].indexOf(ei), poly = net.polys[f];
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, ox = uy, oy = -ux;
+      const h = 0.22 * L, ins = Math.min(0.25 * L, h);
+      const t1 = [q[0] + ox * h - ux * ins, q[1] + oy * h - uy * ins], t2 = [p[0] + ox * h + ux * ins, p[1] + oy * h + uy * ins];
+      out.push(`<polygon points="${pts([p, q, t1, t2])}"/>`);
+    }
+    out.push(`</g>`);
+  }
+  out.push(`<g id="faces" stroke="none">`);
+  net.polys.forEach((poly, f) => {
+    let fill = '#ffffff';
+    if (colored) { let rgb = hex2rgb(faceColor(f)); fill = rgb2hex(mix(rgb, [1, 1, 1], 0.25)); }
+    out.push(`<polygon id="face-${f}" points="${pts(poly)}" fill="${fill}"/>`);
+  });
+  out.push(`</g>`);
+  if (S.ov && $('hlOverlap').checked && S.ov.overlaps.length) {
+    out.push(`<g id="overlaps" fill="#b00020" fill-opacity="0.6">`);
+    for (const o of S.ov.overlaps) for (const r of o.regions) out.push(`<polygon points="${pts(r)}"/>`);
+    out.push(`</g>`);
+  }
+  const cutSeg = [], hingeSeg = [];
+  net.polys.forEach((poly, f) => poly.forEach((p, i) => {
+    const ei = m.faceEdges[f][i], q = poly[(i + 1) % poly.length];
+    if (S.tree.cut.has(ei)) cutSeg.push([p, q]); else if (S.lay.pedge[f] === ei) hingeSeg.push([p, q]);
+  }));
+  out.push(`<g id="fold-lines" stroke="#555" stroke-width="0.25" stroke-dasharray="1.5 1" stroke-linecap="round">`);
+  for (const [p, q] of hingeSeg) out.push(`<line x1="${X(p)}" y1="${Y(p)}" x2="${X(q)}" y2="${Y(q)}"/>`);
+  out.push(`</g><g id="cut-lines" stroke="#000" stroke-width="0.35" stroke-linecap="round">`);
+  for (const [p, q] of cutSeg) out.push(`<line x1="${X(p)}" y1="${Y(p)}" x2="${X(q)}" y2="${Y(q)}"/>`);
+  out.push(`</g>`);
+  if ($('showLabels').checked) {
+    const fs = Math.max(2, 0.25 * m.meanEdge * k);
+    out.push(`<g id="labels" font-family="sans-serif" font-size="${fs.toFixed(2)}" text-anchor="middle" dominant-baseline="central" fill="#333">`);
+    net.polys.forEach((poly, f) => { let x = 0, y = 0; poly.forEach(p => { x += p[0]; y += p[1]; }); const cc = [x / poly.length, y / poly.length]; out.push(`<text x="${X(cc)}" y="${Y(cc)}">${f}</text>`); });
+    out.push(`</g>`);
+  }
+  out.push(`</svg>`);
+  return out.join('\n');
+}
+const escapeXml = s => s.replace(/[<>&"]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[ch]));
+
+/* ---------------- misc ---------------- */
+let toastTimer = 0;
+function toast(msg, ms = 2500) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (S.playing) {
+    S.t = Math.min(1, S.t + dt * S.speed / 3.5);
+    if (S.t >= 1) { S.playing = false; updatePlayBtn(); }
+    update3D();
+  } else if ($('showLabels').checked) update3D();
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+fillSolidMenu();
+resize3D(); resize2D();
+const initial = '1:9'; // truncated icosahedron
+solidSel.value = initial;
+selectSolid(initial);
+requestAnimationFrame(loop);
+window.__unfolder = { S, recompute, selectSolid, setRoot, buildSVG };
+
+</script>
+</body>
+</html>
